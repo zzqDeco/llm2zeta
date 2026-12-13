@@ -75,6 +75,7 @@ type ProbeOutput struct {
 	Duration         time.Duration
 	PromptTokens     int
 	CompletionTokens int
+	CacheReadTokens  int
 	OutputPreview    string
 }
 
@@ -142,8 +143,8 @@ func Execute(args []string, stdout, stderr io.Writer, hooks Hooks) int {
 				fmt.Fprintf(stderr, "probe failed: %v\n", err)
 				return 1
 			}
-			fmt.Fprintf(stdout, "Probe OK: model=%s latency=%s tokens=%d/%d\n",
-				out.Model, out.Duration.Round(time.Millisecond), out.PromptTokens, out.CompletionTokens)
+			fmt.Fprintf(stdout, "Probe OK: model=%s latency=%s tokens=%d/%d cache_read=%d\n",
+				out.Model, out.Duration.Round(time.Millisecond), out.PromptTokens, out.CompletionTokens, out.CacheReadTokens)
 			fmt.Fprintf(stdout, "Cleaned output:\n%s\n", out.OutputPreview)
 		}
 		return 0
@@ -361,7 +362,7 @@ func printZedConfig(w io.Writer, s RuntimeSummary) {
 				"model":               model,
 				"prompt_format":       "zeta",
 				"max_output_tokens":   256,
-				"prediction_debounce": 75,
+				"prediction_debounce": 200,
 			},
 		},
 	}

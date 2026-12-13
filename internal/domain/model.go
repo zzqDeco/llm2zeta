@@ -111,9 +111,11 @@ type CompletionRequest struct {
 
 // Usage captures token accounting returned by the upstream provider.
 type Usage struct {
-	PromptTokens     int
-	CompletionTokens int
-	TotalTokens      int
+	PromptTokens        int
+	CompletionTokens    int
+	TotalTokens         int
+	CacheReadTokens     int
+	CacheCreationTokens int
 }
 
 // CompletionResult is the cleaned completion ready to return to Zed.

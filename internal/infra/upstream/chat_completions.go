@@ -41,9 +41,12 @@ type chatCompletionsResponse struct {
 		} `json:"message"`
 	} `json:"choices"`
 	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
+		PromptTokens        int `json:"prompt_tokens"`
+		CompletionTokens    int `json:"completion_tokens"`
+		TotalTokens         int `json:"total_tokens"`
+		PromptTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
 	} `json:"usage"`
 }
 
@@ -83,6 +86,7 @@ func (c *chatCompletionsClient) Complete(ctx context.Context, req domain.Upstrea
 		PromptTokens:     parsed.Usage.PromptTokens,
 		CompletionTokens: parsed.Usage.CompletionTokens,
 		TotalTokens:      parsed.Usage.TotalTokens,
+		CacheReadTokens:  parsed.Usage.PromptTokensDetails.CachedTokens,
 	}
 	c.base.recordSuccess(ctx, req.RequestID, req.Model, raw, usage)
 

@@ -166,6 +166,8 @@ func (r *Runtime) RecordCompletion(ctx context.Context, ev domain.CompletionEven
 		zap.Int("custom.output.bytes", ev.OutputBytes),
 		zap.Int("custom.tokens.prompt", ev.PromptTokens),
 		zap.Int("custom.tokens.completion", ev.CompletionTokens),
+		zap.Int("custom.tokens.cache_read", ev.CacheReadTokens),
+		zap.Int("custom.tokens.cache_creation", ev.CacheCreationTokens),
 	)
 	if ev.UpstreamStatus > 0 {
 		fields = append(fields, zap.Int("custom.upstream.http_status", ev.UpstreamStatus))
@@ -199,6 +201,8 @@ func (r *Runtime) RecordUpstreamCall(ctx context.Context, ev domain.UpstreamCall
 		zap.Int("http.response.status_code", ev.HTTPStatus),
 		zap.Int("custom.tokens.prompt", ev.PromptTokens),
 		zap.Int("custom.tokens.completion", ev.CompletionTokens),
+		zap.Int("custom.tokens.cache_read", ev.CacheReadTokens),
+		zap.Int("custom.tokens.cache_creation", ev.CacheCreationTokens),
 	)
 	if ev.ErrorCode != "" {
 		fields = append(fields, zap.String("error.code", string(ev.ErrorCode)))
@@ -343,7 +347,7 @@ func isForbiddenKey(key string) bool {
 	lk := strings.ToLower(key)
 	// Allowlist safe numeric/classification telemetry keys.
 	switch lk {
-	case "custom.prompt.mode", "custom.prompt.bytes", "custom.tokens.prompt", "custom.tokens.completion":
+	case "custom.prompt.mode", "custom.prompt.bytes", "custom.tokens.prompt", "custom.tokens.completion", "custom.tokens.cache_read", "custom.tokens.cache_creation":
 		return false
 	}
 	for _, bad := range forbiddenKeySubstrings {

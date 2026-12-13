@@ -45,8 +45,10 @@ type messagesResponse struct {
 		Text string `json:"text"`
 	} `json:"content"`
 	Usage struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
+		InputTokens              int `json:"input_tokens"`
+		OutputTokens             int `json:"output_tokens"`
+		CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+		CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 }
 
@@ -87,10 +89,15 @@ func (c *messagesClient) Complete(ctx context.Context, req domain.UpstreamReques
 		}
 	}
 
+	// Anthropic Messages reports input_tokens excluding cached prompt tokens;
+	// sum all input token buckets so prompt_tokens reflects full input size.
+	promptTokens := parsed.Usage.InputTokens + parsed.Usage.CacheReadInputTokens + parsed.Usage.CacheCreationInputTokens
 	usage := domain.Usage{
-		PromptTokens:     parsed.Usage.InputTokens,
-		CompletionTokens: parsed.Usage.OutputTokens,
-		TotalTokens:      parsed.Usage.InputTokens + parsed.Usage.OutputTokens,
+		PromptTokens:        promptTokens,
+		CompletionTokens:    parsed.Usage.OutputTokens,
+		TotalTokens:         promptTokens + parsed.Usage.OutputTokens,
+		CacheReadTokens:     parsed.Usage.CacheReadInputTokens,
+		CacheCreationTokens: parsed.Usage.CacheCreationInputTokens,
 	}
 	c.base.recordSuccess(ctx, req.RequestID, req.Model, raw, usage)
 

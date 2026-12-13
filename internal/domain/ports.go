@@ -21,9 +21,11 @@ type CompletionEvent struct {
 	Model            string
 	PromptBytes      int
 	OutputBytes      int
-	PromptTokens     int
-	CompletionTokens int
-	Duration         time.Duration
+	PromptTokens        int
+	CompletionTokens    int
+	CacheReadTokens     int
+	CacheCreationTokens int
+	Duration            time.Duration
 	Outcome          string
 	ErrorCode        ErrorCode
 	UpstreamStatus   int
@@ -38,9 +40,11 @@ type UpstreamCallEvent struct {
 	HTTPStatus       int
 	HeadersLatency   time.Duration
 	TotalLatency     time.Duration
-	PromptTokens     int
-	CompletionTokens int
-	Outcome          string
+	PromptTokens        int
+	CompletionTokens    int
+	CacheReadTokens     int
+	CacheCreationTokens int
+	Outcome             string
 	ErrorCode        ErrorCode
 	Cause            error
 }

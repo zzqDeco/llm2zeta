@@ -212,6 +212,7 @@ func runProbe(ctx context.Context, fv cli.FlagValues) (cli.ProbeOutput, error) {
 		Duration:         time.Since(start),
 		PromptTokens:     res.Usage.PromptTokens,
 		CompletionTokens: res.Usage.CompletionTokens,
+		CacheReadTokens:  res.Usage.CacheReadTokens,
 		OutputPreview:    res.Text,
 	}, nil
 }
