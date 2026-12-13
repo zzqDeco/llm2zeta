@@ -1,0 +1,33 @@
+# Copy to ~/.config/llm2zeta/config.yaml (chmod 600) or pass via --config
+# Supports ${ENV_VAR} placeholder expansion so secrets stay in environment variables.
+
+listen: 127.0.0.1:8787
+
+# Optional Bearer token required from Zed (recommended when exposed remotely).
+# inbound_api_key: ${LLM2ZETA_INBOUND_API_KEY}
+
+# Upstream protocol: completions | messages | responses | chat_completions
+protocol: messages
+
+# Base URL or full endpoint URL (version segment is normalized automatically)
+upstream_url: https://api.anthropic.com/v1/messages
+
+# Model identifier forwarded to upstream
+model: claude-haiku-4-5
+force_model: true
+
+# Upstream credential (leave empty for local Ollama / llama.cpp)
+api_key: ${ANTHROPIC_API_KEY}
+auth_mode: auto
+
+# Low-latency tuning for inline edit predictions
+max_tokens: 256
+disable_thinking: true
+# reasoning_effort: minimal   # Optional for OpenAI /v1/responses reasoning models
+upstream_timeout: 15s
+max_concurrency: 8
+
+# Automatically defaults to true when listening on loopback, false otherwise
+# allow_private_upstream: true
+
+log_level: info

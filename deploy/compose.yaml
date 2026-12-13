@@ -1,0 +1,52 @@
+name: llm2zeta
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  llm2zeta:
+    image: ${LLM2ZETA_IMAGE:-ghcr.io/zzqdeco/llm2zeta:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    read_only: true
+    mem_limit: 96m
+    memswap_limit: 96m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    ports:
+      - "${LLM2ZETA_BIND_ADDR:-127.0.0.1:8787}:8787"
+    environment:
+      LLM2ZETA_LISTEN: "0.0.0.0:8787"
+      LLM2ZETA_PROTOCOL: ${LLM2ZETA_PROTOCOL:-messages}
+      LLM2ZETA_UPSTREAM_URL: ${LLM2ZETA_UPSTREAM_URL:?LLM2ZETA_UPSTREAM_URL is required}
+      LLM2ZETA_MODEL: ${LLM2ZETA_MODEL:?LLM2ZETA_MODEL is required}
+      LLM2ZETA_API_KEY: ${LLM2ZETA_API_KEY:-}
+      LLM2ZETA_AUTH_MODE: ${LLM2ZETA_AUTH_MODE:-auto}
+      LLM2ZETA_INBOUND_API_KEY: ${LLM2ZETA_INBOUND_API_KEY:-}
+      LLM2ZETA_DISABLE_THINKING: ${LLM2ZETA_DISABLE_THINKING:-true}
+      LLM2ZETA_REASONING_EFFORT: ${LLM2ZETA_REASONING_EFFORT:-}
+      LLM2ZETA_MAX_TOKENS: ${LLM2ZETA_MAX_TOKENS:-512}
+      LLM2ZETA_UPSTREAM_TIMEOUT: ${LLM2ZETA_UPSTREAM_TIMEOUT:-15s}
+      LLM2ZETA_MAX_CONCURRENCY: ${LLM2ZETA_MAX_CONCURRENCY:-8}
+      LLM2ZETA_ALLOW_PRIVATE_UPSTREAM: ${LLM2ZETA_ALLOW_PRIVATE_UPSTREAM:-false}
+      LLM2ZETA_LOG_LEVEL: ${LLM2ZETA_LOG_LEVEL:-info}
+      LLM2ZETA_ENV: ${LLM2ZETA_ENV:-production}
+      GOMEMLIMIT: 72MiB
+    logging: *logging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/readyz"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 5s

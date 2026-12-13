@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Copy to ~/Library/LaunchAgents/com.llm2zeta.agent.plist and adjust paths -->
+<!-- Load with: launchctl load -w ~/Library/LaunchAgents/com.llm2zeta.agent.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.llm2zeta.agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/llm2zeta</string>
+    <string>serve</string>
+    <string>--config</string>
+    <string>/Users/YOUR_USER/.config/llm2zeta/config.yaml</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardErrorPath</key>
+  <string>/tmp/llm2zeta.stderr.log</string>
+</dict>
+</plist>

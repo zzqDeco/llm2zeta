@@ -1,0 +1,23 @@
+# Optional HTTPS edge proxy example for remote self-hosting.
+# Replace zeta.example.com with your domain and point Zed's api_url to:
+#   https://zeta.example.com/v1/completions
+{
+	admin off
+}
+
+zeta.example.com {
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:8787 {
+		transport http {
+			read_timeout 30s
+			write_timeout 30s
+		}
+	}
+}

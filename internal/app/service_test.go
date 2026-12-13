@@ -1,0 +1,145 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/zzqDeco/llm2zeta/internal/app"
+	"github.com/zzqDeco/llm2zeta/internal/domain"
+)
+
+type stubUpstream struct {
+	protocol domain.Protocol
+	fn       func(ctx context.Context, req domain.UpstreamRequest) (domain.UpstreamResponse, error)
+}
+
+func (s *stubUpstream) Protocol() domain.Protocol { return s.protocol }
+func (s *stubUpstream) Complete(ctx context.Context, req domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+	return s.fn(ctx, req)
+}
+
+type fixedClock struct{ now time.Time }
+
+func (c fixedClock) Now() time.Time { return c.now }
+
+type fixedID struct{ id string }
+
+func (f fixedID) NewID() string { return f.id }
+
+func TestCompletionServiceZeta1ToMessages(t *testing.T) {
+	var gotReq domain.UpstreamRequest
+	up := &stubUpstream{
+		protocol: domain.ProtocolMessages,
+		fn: func(_ context.Context, req domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+			gotReq = req
+			return domain.UpstreamResponse{
+				ID:           "msg_123",
+				Model:        "deepseek-v4.1-flash",
+				Text:         "```go\n<|editable_region_start|>\n    return a + b\n<|editable_region_end|>\n```",
+				FinishReason: "end_turn",
+				Usage:        domain.Usage{PromptTokens: 120, CompletionTokens: 18},
+			}, nil
+		},
+	}
+
+	svc, err := app.NewCompletionService(app.ServiceConfig{
+		DefaultModel:    "deepseek-v4.1-flash",
+		ForceModel:      true,
+		DisableThinking: true,
+		MaxConcurrency:  4,
+	}, up, nil, fixedClock{now: time.Unix(1700000000, 0)}, fixedID{id: "req-1"})
+	if err != nil {
+		t.Fatalf("NewCompletionService: %v", err)
+	}
+
+	prompt := domain.FormatZeta1Prompt(
+		"User edited calc.go:\n```diff\n+func add(a, b int) int\n```",
+		"```calc.go\n<|editable_region_start|>\n    <|user_cursor_is_here|>\n<|editable_region_end|>\n```",
+	)
+	res, err := svc.Complete(context.Background(), domain.CompletionRequest{
+		Model:  "zeta",
+		Prompt: prompt,
+	})
+	if err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+
+	if gotReq.Model != "deepseek-v4.1-flash" {
+		t.Fatalf("expected ForceModel override, got %q", gotReq.Model)
+	}
+	if !gotReq.DisableThinking {
+		t.Fatalf("expected DisableThinking=true")
+	}
+	if gotReq.SystemPrompt == "" || gotReq.UserPrompt == "" {
+		t.Fatalf("expected structured instruction prompt")
+	}
+	wantText := "<|editable_region_start|>\n    return a + b\n<|editable_region_end|>"
+	if res.Text != wantText {
+		t.Fatalf("res.Text = %q, want %q", res.Text, wantText)
+	}
+	if res.Usage.TotalTokens != 138 {
+		t.Fatalf("expected TotalTokens=138, got %d", res.Usage.TotalTokens)
+	}
+}
+
+func TestCompletionServiceCancellationPropagates(t *testing.T) {
+	started := make(chan struct{})
+	up := &stubUpstream{
+		protocol: domain.ProtocolResponses,
+		fn: func(ctx context.Context, _ domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+			close(started)
+			<-ctx.Done()
+			return domain.UpstreamResponse{}, ctx.Err()
+		},
+	}
+
+	svc, err := app.NewCompletionService(app.ServiceConfig{
+		DefaultModel:   "gpt-4.1-mini",
+		MaxConcurrency: 2,
+	}, up, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewCompletionService: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := svc.Complete(ctx, domain.CompletionRequest{Prompt: "func main() {"})
+		errCh <- err
+	}()
+
+	<-started
+	cancel()
+
+	gotErr := <-errCh
+	var domErr *domain.Error
+	if !errors.As(gotErr, &domErr) || domErr.Code != domain.CodeCanceled {
+		t.Fatalf("expected CodeCanceled, got %v", gotErr)
+	}
+}
+
+func TestCompletionServiceTimeoutClassification(t *testing.T) {
+	up := &stubUpstream{
+		protocol: domain.ProtocolCompletions,
+		fn: func(ctx context.Context, _ domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+			<-ctx.Done()
+			return domain.UpstreamResponse{}, ctx.Err()
+		},
+	}
+
+	svc, err := app.NewCompletionService(app.ServiceConfig{
+		DefaultModel:    "zeta",
+		UpstreamTimeout: 25 * time.Millisecond,
+	}, up, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewCompletionService: %v", err)
+	}
+
+	_, gotErr := svc.Complete(context.Background(), domain.CompletionRequest{Prompt: "hello"})
+	var domErr *domain.Error
+	if !errors.As(gotErr, &domErr) || domErr.Code != domain.CodeUpstreamTimeout {
+		t.Fatalf("expected CodeUpstreamTimeout, got %v", gotErr)
+	}
+}

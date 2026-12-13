@@ -1,0 +1,23 @@
+# Binaries & build outputs
+/bin/
+/dist/
+/llm2zeta
+*.exe
+*.out
+*.test
+coverage.*
+
+# Local secrets & runtime state (NEVER commit)
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+llm2zeta.yaml
+llm2zeta.yml
+.runtime/
+
+# OS & editor artifacts
+.DS_Store
+__pycache__/
+*.pyc

@@ -1,0 +1,147 @@
+package domain
+
+import "strings"
+
+// Official Zeta1 markers matching zed-industries/zed crates/zeta_prompt/src/zeta_prompt.rs.
+const (
+	CursorMarker              = "<|user_cursor_is_here|>"
+	UniversalCursorMarker     = "<|user_cursor|>"
+	StartOfFileMarker         = "<|start_of_file|>"
+	EditableRegionStartMarker = "<|editable_region_start|>"
+	EditableRegionEndMarker   = "<|editable_region_end|>"
+
+	zeta1InstructionHeader = "### Instruction:\n" +
+		"You are a code completion assistant and your task is to analyze user edits and then rewrite an " +
+		"excerpt that the user provides, suggesting the appropriate edits within the excerpt, taking " +
+		"into account the cursor location.\n\n" +
+		"### User Edits:\n\n"
+	zeta1ExcerptHeader  = "\n\n### User Excerpt:\n\n"
+	zeta1ResponseHeader = "\n\n### Response:\n"
+)
+
+// DefaultZeta1SystemPrompt instructs general-purpose instruction/chat LLMs to
+// follow the Zeta editable-region rewrite contract without extraneous prose or
+// markdown fences.
+const DefaultZeta1SystemPrompt = `You are a code edit prediction engine. Analyze the user's recent edits and rewrite ONLY the code between <|editable_region_start|> and <|editable_region_end|> to predict the next logical edit around <|user_cursor_is_here|>.
+
+Strict rules:
+1. Output ONLY the rewritten editable region wrapped between <|editable_region_start|> and <|editable_region_end|>.
+2. Remove <|user_cursor_is_here|> from your output.
+3. Preserve exact indentation, formatting, and untouched lines inside the editable region.
+4. Do NOT output markdown code fences, explanations, or any code outside the editable region.
+5. If no change is needed, output the original editable region unchanged (with <|user_cursor_is_here|> removed).`
+
+// DefaultRawCompletionSystemPrompt is the fallback instruction prompt when an
+// inbound /v1/completions request is not in Zeta1 format (e.g. FIM or Zeta2).
+const DefaultRawCompletionSystemPrompt = `You are a precise code completion engine. Continue directly from the end of the provided code prompt without repeating the prompt. Output ONLY the raw continuation text with no markdown code fences and no explanations.`
+
+// Zeta1Parts holds parsed segments extracted from a Zed Zeta1 prompt.
+type Zeta1Parts struct {
+	UserEdits       string
+	UserExcerpt     string
+	EditableRegion  string
+	ResponsePrefill string
+}
+
+// FormatZeta1Prompt constructs the canonical Zed Zeta1 completion prompt.
+func FormatZeta1Prompt(inputEvents, inputExcerpt string) string {
+	var b strings.Builder
+	b.Grow(len(zeta1InstructionHeader) + len(inputEvents) + len(zeta1ExcerptHeader) + len(inputExcerpt) + len(zeta1ResponseHeader))
+	b.WriteString(zeta1InstructionHeader)
+	b.WriteString(inputEvents)
+	b.WriteString(zeta1ExcerptHeader)
+	b.WriteString(inputExcerpt)
+	b.WriteString(zeta1ResponseHeader)
+	return b.String()
+}
+
+// ParseZeta1Prompt detects and extracts Zeta1 prompt sections from a raw Zed
+// /v1/completions prompt string.
+func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
+	const editsMarker = "### User Edits:"
+	const excerptMarker = "### User Excerpt:"
+	const responseMarker = "### Response:"
+
+	excerptIdx := strings.Index(raw, excerptMarker)
+	if excerptIdx < 0 {
+		// Fallback: accept raw excerpt directly if it contains Zeta1 editable markers.
+		if strings.Contains(raw, EditableRegionStartMarker) && strings.Contains(raw, EditableRegionEndMarker) {
+			return Zeta1Parts{
+				UserExcerpt:    strings.TrimSpace(raw),
+				EditableRegion: extractEditableRegion(raw),
+			}, true
+		}
+		return Zeta1Parts{}, false
+	}
+
+	var parts Zeta1Parts
+	if editsIdx := strings.Index(raw, editsMarker); editsIdx >= 0 && editsIdx < excerptIdx {
+		editsRaw := raw[editsIdx+len(editsMarker) : excerptIdx]
+		parts.UserEdits = strings.TrimSpace(editsRaw)
+	}
+
+	afterExcerpt := raw[excerptIdx+len(excerptMarker):]
+	if respIdx := strings.LastIndex(afterExcerpt, responseMarker); respIdx >= 0 {
+		parts.UserExcerpt = strings.TrimSpace(afterExcerpt[:respIdx])
+		parts.ResponsePrefill = strings.TrimLeft(afterExcerpt[respIdx+len(responseMarker):], "\r\n")
+	} else {
+		parts.UserExcerpt = strings.TrimSpace(afterExcerpt)
+	}
+
+	if parts.UserExcerpt == "" {
+		return Zeta1Parts{}, false
+	}
+	parts.EditableRegion = extractEditableRegion(parts.UserExcerpt)
+	return parts, true
+}
+
+func extractEditableRegion(text string) string {
+	startIdx := strings.Index(text, EditableRegionStartMarker)
+	if startIdx < 0 {
+		return ""
+	}
+	afterStart := startIdx + len(EditableRegionStartMarker)
+	if afterStart < len(text) && text[afterStart] == '\r' {
+		afterStart++
+	}
+	if afterStart < len(text) && text[afterStart] == '\n' {
+		afterStart++
+	}
+	endIdx := strings.Index(text[afterStart:], EditableRegionEndMarker)
+	if endIdx < 0 {
+		return text[afterStart:]
+	}
+	region := text[afterStart : afterStart+endIdx]
+	region = strings.TrimSuffix(region, "\n")
+	region = strings.TrimSuffix(region, "\r")
+	return region
+}
+
+// BuildInstructionPrompt converts an inbound /v1/completions prompt into a
+// system + user instruction pair suitable for chat/messages/responses APIs.
+func BuildInstructionPrompt(rawPrompt, customSystemPrompt string) (systemPrompt, userPrompt string, mode PromptMode, parts Zeta1Parts) {
+	if parsed, ok := ParseZeta1Prompt(rawPrompt); ok {
+		sys := strings.TrimSpace(customSystemPrompt)
+		if sys == "" {
+			sys = DefaultZeta1SystemPrompt
+		}
+
+		var b strings.Builder
+		b.WriteString("### User Edits:\n\n")
+		if parsed.UserEdits != "" {
+			b.WriteString(parsed.UserEdits)
+		} else {
+			b.WriteString("(none)")
+		}
+		b.WriteString("\n\n### User Excerpt:\n\n")
+		b.WriteString(parsed.UserExcerpt)
+		b.WriteString("\n\nRewrite ONLY the editable region between <|editable_region_start|> and <|editable_region_end|>.")
+		return sys, b.String(), PromptModeZeta1, parsed
+	}
+
+	sys := strings.TrimSpace(customSystemPrompt)
+	if sys == "" {
+		sys = DefaultRawCompletionSystemPrompt
+	}
+	return sys, rawPrompt, PromptModeRaw, Zeta1Parts{}
+}

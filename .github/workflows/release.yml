@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    branches: ["release/v*"]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require new semantic release branch from current main
+        id: check
+        env:
+          CREATED: ${{ github.event.created }}
+          FORCED: ${{ github.event.forced }}
+          REF_NAME: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$CREATED" == true && "$FORCED" == false ]] || { echo 'Published release branches are permanent archives; cut a new version.' >&2; exit 1; }
+          [[ "$REF_NAME" =~ ^release/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
+          version=${REF_NAME#release/}
+          main_sha=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          [[ "$SOURCE_SHA" == "$main_sha" ]] || { echo 'Release source must exactly match current main.' >&2; exit 1; }
+          if gh api "repos/$GH_REPO/git/ref/tags/$version" >/dev/null 2>&1; then
+            echo 'This release tag already exists and must never be rewritten.' >&2; exit 1
+          fi
+          printf 'version=%s\nsha=%s\n' "$version" "$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    needs: [validate, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch GHCR container image
+        id: image
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          lower_repo=$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+          image_repo="ghcr.io/${lower_repo}"
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --push \
+            --build-arg "APP_VERSION=$VERSION" \
+            --build-arg "GIT_SHA=$SHA" \
+            --label "org.opencontainers.image.source=https://github.com/$REPO" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --tag "${image_repo}:${VERSION}" \
+            --tag "${image_repo}:latest" \
+            --metadata-file /tmp/image-meta.json .
+          digest=$(python3 -c 'import json; print(json.load(open("/tmp/image-meta.json"))["containerimage.digest"])')
+          echo "ref=${image_repo}@${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-compile static CLI binaries
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          mkdir -p dist
+          LDFLAGS="-s -w -X github.com/zzqDeco/llm2zeta/internal/adapter/cli.BuildVersion=${VERSION} -X github.com/zzqDeco/llm2zeta/internal/adapter/cli.BuildSHA=${SHA}"
+          for pair in "darwin arm64" "darwin amd64" "linux amd64" "linux arm64"; do
+            set -- $pair
+            CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -trimpath -ldflags="$LDFLAGS" -o "dist/llm2zeta-${VERSION}-$1-$2" ./cmd/llm2zeta
+          done
+          (cd dist && sha256sum llm2zeta-* > SHA256SUMS)
+
+      - name: Generate and verify release manifest
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+          REPO: ${{ github.repository }}
+          IMAGE_REF: ${{ steps.image.outputs.ref }}
+        run: |
+          python3 ops/manifest.py create \
+            --repository "$REPO" \
+            --version "$VERSION" \
+            --sha "$SHA" \
+            --main-sha "$SHA" \
+            --image "$IMAGE_REF" \
+            --artifacts-dir dist > dist/release-manifest.json
+          python3 ops/manifest.py verify --manifest dist/release-manifest.json
+
+      - name: Create permanent tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          SHA: ${{ needs.validate.outputs.sha }}
+        run: |
+          branch_sha=$(gh api "repos/$GH_REPO/git/ref/heads/release/$VERSION" --jq .object.sha)
+          [[ "$branch_sha" == "$SHA" ]] || { echo 'Release archive moved during build.' >&2; exit 1; }
+          gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$SHA" >/dev/null
+          gh release create "$VERSION" dist/* --verify-tag --title "$VERSION" --generate-notes

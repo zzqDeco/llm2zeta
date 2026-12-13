@@ -1,0 +1,91 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/zzqDeco/llm2zeta/internal/domain"
+	"github.com/zzqDeco/llm2zeta/internal/infra/config"
+)
+
+func TestLoadPrecedenceAndInference(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	yamlContent := `
+listen: 127.0.0.1:9001
+protocol: messages
+upstream_url: https://ark.cn-beijing.volces.com/api/plan
+model: kimi-k3
+api_key: ${TEST_UPSTREAM_KEY}
+max_tokens: 300
+disable_thinking: true
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0o600); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	envMap := map[string]string{
+		"TEST_UPSTREAM_KEY": "ark-from-env",
+		"LLM2ZETA_MODEL":    "deepseek-v4.1-flash",
+	}
+	lookup := func(k string) (string, bool) {
+		v, ok := envMap[k]
+		return v, ok
+	}
+
+	flagTimeout := 9 * time.Second
+	cfg, err := config.Load(config.Overrides{
+		ConfigFile:      cfgPath,
+		UpstreamTimeout: &flagTimeout,
+	}, lookup)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if cfg.ListenAddr != "127.0.0.1:9001" {
+		t.Fatalf("ListenAddr = %q", cfg.ListenAddr)
+	}
+	if cfg.Protocol != domain.ProtocolMessages {
+		t.Fatalf("Protocol = %q", cfg.Protocol)
+	}
+	if cfg.EndpointURL != "https://ark.cn-beijing.volces.com/api/plan/v1/messages" {
+		t.Fatalf("EndpointURL = %q", cfg.EndpointURL)
+	}
+	if cfg.Model != "deepseek-v4.1-flash" {
+		t.Fatalf("expected env override for model, got %q", cfg.Model)
+	}
+	if cfg.APIKey != "ark-from-env" {
+		t.Fatalf("expected expanded YAML placeholder key")
+	}
+	if cfg.UpstreamTimeout != 9*time.Second {
+		t.Fatalf("expected flag override for timeout, got %v", cfg.UpstreamTimeout)
+	}
+	if !cfg.AllowPrivateUpstream {
+		t.Fatalf("expected loopback listen to default allow_private_upstream=true")
+	}
+}
+
+func TestRemoteListenDefaultsPrivateUpstreamDenied(t *testing.T) {
+	lookup := func(k string) (string, bool) {
+		m := map[string]string{
+			"LLM2ZETA_LISTEN":       "0.0.0.0:8080",
+			"LLM2ZETA_UPSTREAM_URL": "https://api.openai.com/v1/responses",
+			"LLM2ZETA_MODEL":        "gpt-4.1-mini",
+		}
+		v, ok := m[k]
+		return v, ok
+	}
+
+	cfg, err := config.Load(config.Overrides{}, lookup)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Protocol != domain.ProtocolResponses {
+		t.Fatalf("expected inferred ProtocolResponses, got %q", cfg.Protocol)
+	}
+	if cfg.AllowPrivateUpstream {
+		t.Fatalf("expected non-loopback listen to default allow_private_upstream=false")
+	}
+}

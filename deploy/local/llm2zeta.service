@@ -1,0 +1,19 @@
+# User systemd service template (~/.config/systemd/user/llm2zeta.service)
+# Enable with:
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now llm2zeta.service
+
+[Unit]
+Description=llm2zeta Zed Edit Prediction Bridge
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/llm2zeta serve --config %h/.config/llm2zeta/config.yaml
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

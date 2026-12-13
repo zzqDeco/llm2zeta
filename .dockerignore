@@ -1,0 +1,12 @@
+.git
+.github
+.runtime
+bin
+dist
+docs
+ops
+deploy
+*.md
+.env*
+llm2zeta.yaml
+llm2zeta.yml
