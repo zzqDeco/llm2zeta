@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/zzqDeco/llm2zeta/internal/domain"
@@ -36,7 +37,11 @@ type responsesResponse struct {
 	Model      string `json:"model"`
 	Status     string `json:"status"`
 	OutputText string `json:"output_text"`
-	Output     []struct {
+	Error      *struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+	Output []struct {
 		Type    string `json:"type"`
 		Content []struct {
 			Type string `json:"type"`
@@ -78,6 +83,14 @@ func (c *responsesClient) Complete(ctx context.Context, req domain.UpstreamReque
 	var parsed responsesResponse
 	if err := json.Unmarshal(raw.body, &parsed); err != nil {
 		return domain.UpstreamResponse{}, c.base.recordDecodeFailure(ctx, req.RequestID, req.Model, raw, err)
+	}
+
+	if parsed.Error != nil || parsed.Status == "failed" || parsed.Status == "cancelled" {
+		cause := fmt.Errorf("responses status=%q", parsed.Status)
+		if parsed.Error != nil {
+			cause = fmt.Errorf("responses error code=%q message=%q", parsed.Error.Code, parsed.Error.Message)
+		}
+		return domain.UpstreamResponse{}, c.base.recordProtocolFailure(ctx, req.RequestID, req.Model, raw, "upstream responses returned failed status", cause)
 	}
 
 	text := parsed.OutputText

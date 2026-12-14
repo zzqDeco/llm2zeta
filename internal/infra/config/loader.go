@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -506,6 +507,12 @@ func (c Config) Validate() error {
 	if c.UpstreamTimeout <= 0 {
 		return domain.NewConfigInvalidError("upstream_timeout must be positive", nil)
 	}
+	if c.MaxConcurrency < 0 {
+		return domain.NewConfigInvalidError("max_concurrency must be non-negative", nil)
+	}
+	if c.Temperature != nil && (*c.Temperature < 0 || *c.Temperature > 2) {
+		return domain.NewConfigInvalidError("temperature must be between 0 and 2", nil)
+	}
 	if c.MaxBodyBytes <= 0 {
 		return domain.NewConfigInvalidError("max_body_bytes must be positive", nil)
 	}
@@ -559,8 +566,13 @@ func discoverDefaultConfigFile(lookupEnv func(string) (string, bool)) string {
 	return ""
 }
 
+var envPlaceholderRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// expandEnvPlaceholders expands strictly ${VAR_NAME} placeholders while leaving
+// bare $ characters (such as secrets or prompt literals) completely untouched.
 func expandEnvPlaceholders(s string, lookupEnv func(string) (string, bool)) string {
-	return os.Expand(s, func(key string) string {
+	return envPlaceholderRe.ReplaceAllStringFunc(s, func(match string) string {
+		key := match[2 : len(match)-1]
 		if v, ok := lookupEnv(key); ok {
 			return v
 		}

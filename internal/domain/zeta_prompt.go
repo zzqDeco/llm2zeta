@@ -62,7 +62,7 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 	const excerptMarker = "### User Excerpt:"
 	const responseMarker = "### Response:"
 
-	excerptIdx := strings.Index(raw, excerptMarker)
+	excerptIdx := findZeta1ExcerptHeader(raw, excerptMarker)
 	if excerptIdx < 0 {
 		// Fallback: accept raw excerpt directly if it contains Zeta1 editable markers.
 		if strings.Contains(raw, EditableRegionStartMarker) && strings.Contains(raw, EditableRegionEndMarker) {
@@ -75,13 +75,13 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 	}
 
 	var parts Zeta1Parts
-	if editsIdx := strings.Index(raw, editsMarker); editsIdx >= 0 && editsIdx < excerptIdx {
+	if editsIdx := findLineHeader(raw[:excerptIdx], editsMarker); editsIdx >= 0 {
 		editsRaw := raw[editsIdx+len(editsMarker) : excerptIdx]
 		parts.UserEdits = strings.TrimSpace(editsRaw)
 	}
 
 	afterExcerpt := raw[excerptIdx+len(excerptMarker):]
-	if respIdx := strings.LastIndex(afterExcerpt, responseMarker); respIdx >= 0 {
+	if respIdx := findLastLineHeader(afterExcerpt, responseMarker); respIdx >= 0 {
 		parts.UserExcerpt = strings.TrimSpace(afterExcerpt[:respIdx])
 		parts.ResponsePrefill = strings.TrimLeft(afterExcerpt[respIdx+len(responseMarker):], "\r\n")
 	} else {
@@ -93,6 +93,74 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 	}
 	parts.EditableRegion = extractEditableRegion(parts.UserExcerpt)
 	return parts, true
+}
+
+// findZeta1ExcerptHeader locates the true "### User Excerpt:" section boundary
+// even when edited source files or diffs contain the literal string earlier.
+func findZeta1ExcerptHeader(raw, marker string) int {
+	// Scan line-anchored occurrences from the end backwards; prefer the last
+	// occurrence whose remainder contains <|editable_region_start|>.
+	bestAny := -1
+	searchEnd := len(raw)
+	for searchEnd > 0 {
+		idx := strings.LastIndex(raw[:searchEnd], marker)
+		if idx < 0 {
+			break
+		}
+		atLineStart := idx == 0 || raw[idx-1] == '\n'
+		after := idx + len(marker)
+		atLineEnd := after == len(raw) || raw[after] == '\n' || raw[after] == '\r'
+		if atLineStart && atLineEnd {
+			if bestAny < 0 {
+				bestAny = idx
+			}
+			if strings.Contains(raw[after:], EditableRegionStartMarker) {
+				return idx
+			}
+		}
+		searchEnd = idx
+	}
+	if bestAny >= 0 {
+		return bestAny
+	}
+	return strings.Index(raw, marker)
+}
+
+func findLineHeader(s, marker string) int {
+	offset := 0
+	for offset < len(s) {
+		idx := strings.Index(s[offset:], marker)
+		if idx < 0 {
+			return -1
+		}
+		pos := offset + idx
+		atLineStart := pos == 0 || s[pos-1] == '\n'
+		after := pos + len(marker)
+		atLineEnd := after == len(s) || s[after] == '\n' || s[after] == '\r'
+		if atLineStart && atLineEnd {
+			return pos
+		}
+		offset = pos + len(marker)
+	}
+	return strings.Index(s, marker)
+}
+
+func findLastLineHeader(s, marker string) int {
+	searchEnd := len(s)
+	for searchEnd > 0 {
+		idx := strings.LastIndex(s[:searchEnd], marker)
+		if idx < 0 {
+			return -1
+		}
+		atLineStart := idx == 0 || s[idx-1] == '\n'
+		after := idx + len(marker)
+		atLineEnd := after == len(s) || s[after] == '\n' || s[after] == '\r'
+		if atLineStart && atLineEnd {
+			return idx
+		}
+		searchEnd = idx
+	}
+	return -1
 }
 
 func extractEditableRegion(text string) string {

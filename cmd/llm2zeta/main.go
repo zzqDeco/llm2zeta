@@ -176,8 +176,12 @@ func runServe(ctx context.Context, fv cli.FlagValues) error {
 
 	srv := httpadapter.NewServer(cfg.ListenAddr, handler, cfg.DrainGrace, cfg.UpstreamTimeout+15*time.Second)
 	err = srv.ListenAndServe(ctx)
+	if err != nil {
+		obs.LogLifecycleFailure("service-stopped", err)
+		return err
+	}
 	obs.LogLifecycle("service-stopped")
-	return err
+	return nil
 }
 
 func runProbe(ctx context.Context, fv cli.FlagValues) (cli.ProbeOutput, error) {

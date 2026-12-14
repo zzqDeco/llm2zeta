@@ -201,3 +201,44 @@ func TestEndToEndQueueTimeoutBounded(t *testing.T) {
 		t.Fatalf("queued requests exceeded bounded timeout: elapsed=%v", elapsed)
 	}
 }
+
+func TestStreamTrueRejectedAndRequestIDSanitized(t *testing.T) {
+	upSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"c1","model":"m","choices":[{"text":"ok"}]}`))
+	}))
+	defer upSrv.Close()
+
+	upClient, _ := upstream.NewClient(upstream.Config{
+		Protocol:             domain.ProtocolCompletions,
+		EndpointURL:          upSrv.URL,
+		AllowPrivateUpstream: true,
+	})
+	svc, _ := app.NewCompletionService(app.ServiceConfig{DefaultModel: "m"}, upClient, nil, nil, nil)
+	handler := httpadapter.NewHandler(httpadapter.Config{Protocol: domain.ProtocolCompletions, Model: "m"}, svc, nil, nil)
+
+	// 1. stream: true must be rejected with 400.
+	streamReq := httptest.NewRequest(http.MethodPost, "/v1/completions", strings.NewReader(`{"prompt":"hi","stream":true}`))
+	streamRec := httptest.NewRecorder()
+	handler.ServeHTTP(streamRec, streamReq)
+	if streamRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for stream=true, got %d body=%s", streamRec.Code, streamRec.Body.String())
+	}
+
+	// 2. Unsafe X-Request-Id with whitespace/punctuation is replaced; safe ID is preserved.
+	unsafeReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	unsafeReq.Header.Set("X-Request-Id", "bad id;drop table")
+	unsafeRec := httptest.NewRecorder()
+	handler.ServeHTTP(unsafeRec, unsafeReq)
+	if got := unsafeRec.Header().Get("X-Request-Id"); got == "bad id;drop table" || got == "" {
+		t.Fatalf("expected unsafe X-Request-Id to be replaced, got %q", got)
+	}
+
+	safeReq := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	safeReq.Header.Set("X-Request-Id", "zed_req-123.abc")
+	safeRec := httptest.NewRecorder()
+	handler.ServeHTTP(safeRec, safeReq)
+	if got := safeRec.Header().Get("X-Request-Id"); got != "zed_req-123.abc" {
+		t.Fatalf("expected safe X-Request-Id to be preserved, got %q", got)
+	}
+}

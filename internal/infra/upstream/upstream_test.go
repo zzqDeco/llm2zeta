@@ -238,3 +238,59 @@ func TestHTTPClientPoolScaling(t *testing.T) {
 		t.Fatalf("unexpected scaled pool sizes: perHost=%d total=%d", scaledTr.MaxIdleConnsPerHost, scaledTr.MaxIdleConns)
 	}
 }
+
+func TestResponsesHTTP200FailedStatusReturnsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"resp-err","status":"failed","error":{"code":"server_error","message":"sensitive upstream detail"}}`))
+	}))
+	defer srv.Close()
+
+	cli, err := upstream.NewClient(upstream.Config{
+		Protocol:             domain.ProtocolResponses,
+		EndpointURL:          srv.URL,
+		AllowPrivateUpstream: true,
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	_, err = cli.Complete(context.Background(), domain.UpstreamRequest{Model: "gpt-4.1-mini", UserPrompt: "hi"})
+	var domErr *domain.Error
+	if !errors.As(err, &domErr) || domErr.Code != domain.CodeUpstreamError {
+		t.Fatalf("expected CodeUpstreamError on failed Responses status, got %v", err)
+	}
+}
+
+func TestExtraHeadersCannotOverrideProtectedHeaders(t *testing.T) {
+	var gotHost, gotCustom string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		gotCustom = r.Header.Get("X-Custom-Tenant")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"c1","model":"m","choices":[{"text":"ok"}]}`))
+	}))
+	defer srv.Close()
+
+	cli, err := upstream.NewClient(upstream.Config{
+		Protocol:             domain.ProtocolCompletions,
+		EndpointURL:          srv.URL,
+		AllowPrivateUpstream: true,
+		ExtraHeaders: map[string]string{
+			"Host":            "evil.example.com",
+			"Content-Length":  "999999",
+			"X-Custom-Tenant": "team-a",
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if _, err := cli.Complete(context.Background(), domain.UpstreamRequest{Model: "m", RawPrompt: "x"}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if gotHost == "evil.example.com" {
+		t.Fatalf("protected Host header was overridden")
+	}
+	if gotCustom != "team-a" {
+		t.Fatalf("expected safe extra header X-Custom-Tenant=team-a, got %q", gotCustom)
+	}
+}
