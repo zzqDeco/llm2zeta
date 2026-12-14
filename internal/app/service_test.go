@@ -143,3 +143,57 @@ func TestCompletionServiceTimeoutClassification(t *testing.T) {
 		t.Fatalf("expected CodeUpstreamTimeout, got %v", gotErr)
 	}
 }
+
+func TestCompletionServiceQueueWaitHonorsTimeout(t *testing.T) {
+	started := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	up := &stubUpstream{
+		protocol: domain.ProtocolMessages,
+		fn: func(ctx context.Context, _ domain.UpstreamRequest) (domain.UpstreamResponse, error) {
+			select {
+			case <-started:
+			default:
+				close(started)
+			}
+			select {
+			case <-releaseFirst:
+				return domain.UpstreamResponse{Text: "ok"}, nil
+			case <-ctx.Done():
+				return domain.UpstreamResponse{}, ctx.Err()
+			}
+		},
+	}
+
+	svc, err := app.NewCompletionService(app.ServiceConfig{
+		DefaultModel:    "deepseek-v4.1-flash",
+		UpstreamTimeout: 80 * time.Millisecond,
+		MaxConcurrency:  1,
+	}, up, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewCompletionService: %v", err)
+	}
+
+	// Occupy the single concurrency slot.
+	doneFirst := make(chan struct{})
+	go func() {
+		defer close(doneFirst)
+		_, _ = svc.Complete(context.Background(), domain.CompletionRequest{Prompt: "first"})
+	}()
+	<-started
+
+	// Second request waits in queue and must fail with CodeUpstreamTimeout (~80ms),
+	// not wait indefinitely behind the first request.
+	t0 := time.Now()
+	_, gotErr := svc.Complete(context.Background(), domain.CompletionRequest{Prompt: "second"})
+	elapsed := time.Since(t0)
+	close(releaseFirst)
+	<-doneFirst
+
+	var domErr *domain.Error
+	if !errors.As(gotErr, &domErr) || domErr.Code != domain.CodeUpstreamTimeout {
+		t.Fatalf("expected queued request to fail with CodeUpstreamTimeout, got %v", gotErr)
+	}
+	if elapsed > 300*time.Millisecond {
+		t.Fatalf("queued request waited too long: %v", elapsed)
+	}
+}

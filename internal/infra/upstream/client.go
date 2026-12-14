@@ -17,8 +17,9 @@ import (
 )
 
 const (
-	DefaultMaxResponseBytes = 4 * 1024 * 1024
-	DefaultAnthropicVersion = "2023-06-01"
+	DefaultMaxResponseBytes    = 4 * 1024 * 1024
+	DefaultAnthropicVersion    = "2023-06-01"
+	DefaultMaxIdleConnsPerHost = 32
 )
 
 // Config configures an outbound upstream protocol client.
@@ -30,6 +31,7 @@ type Config struct {
 	AnthropicVersion     string
 	ExtraHeaders         map[string]string
 	AllowPrivateUpstream bool
+	MaxIdleConnsPerHost  int
 	MaxResponseBytes     int64
 	HTTPClient           *http.Client
 	Observer             domain.Observer
@@ -40,14 +42,27 @@ type Config struct {
 // redirects and, when allowPrivate is false, resolves and pins only globally
 // routable public IP addresses to prevent SSRF and DNS rebinding.
 func NewHTTPClient(allowPrivate bool) *http.Client {
+	return NewHTTPClientWithPool(allowPrivate, DefaultMaxIdleConnsPerHost)
+}
+
+// NewHTTPClientWithPool creates an outbound *http.Client with a connection pool
+// sized for single-upstream concurrency while preserving SSRF and redirect protections.
+func NewHTTPClientWithPool(allowPrivate bool, maxIdlePerHost int) *http.Client {
+	if maxIdlePerHost < DefaultMaxIdleConnsPerHost {
+		maxIdlePerHost = DefaultMaxIdleConnsPerHost
+	}
+	maxIdle := maxIdlePerHost * 2
+	if maxIdle < 64 {
+		maxIdle = 64
+	}
 	dialer := &net.Dialer{
 		Timeout:   5 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
 	tr := &http.Transport{
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
-		MaxIdleConns:           16,
-		MaxIdleConnsPerHost:    8,
+		MaxIdleConns:           maxIdle,
+		MaxIdleConnsPerHost:    maxIdlePerHost,
 		IdleConnTimeout:        60 * time.Second,
 		TLSHandshakeTimeout:    5 * time.Second,
 		ExpectContinueTimeout:  1 * time.Second,
@@ -116,7 +131,7 @@ func NewClient(cfg Config) (domain.UpstreamClient, error) {
 		cfg.MaxResponseBytes = DefaultMaxResponseBytes
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = NewHTTPClient(cfg.AllowPrivateUpstream)
+		cfg.HTTPClient = NewHTTPClientWithPool(cfg.AllowPrivateUpstream, cfg.MaxIdleConnsPerHost)
 	}
 	if cfg.Observer == nil {
 		cfg.Observer = domain.NoopObserver{}

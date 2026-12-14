@@ -224,3 +224,17 @@ func TestRedirectsAreRejected(t *testing.T) {
 		t.Fatalf("expected non-followed 302 error, got %v", err)
 	}
 }
+
+func TestHTTPClientPoolScaling(t *testing.T) {
+	defCli := upstream.NewHTTPClient(true)
+	defTr := defCli.Transport.(*http.Transport)
+	if defTr.MaxIdleConnsPerHost != upstream.DefaultMaxIdleConnsPerHost || defTr.MaxIdleConns < 64 {
+		t.Fatalf("unexpected default pool sizes: perHost=%d total=%d", defTr.MaxIdleConnsPerHost, defTr.MaxIdleConns)
+	}
+
+	scaledCli := upstream.NewHTTPClientWithPool(false, 96)
+	scaledTr := scaledCli.Transport.(*http.Transport)
+	if scaledTr.MaxIdleConnsPerHost != 96 || scaledTr.MaxIdleConns != 192 {
+		t.Fatalf("unexpected scaled pool sizes: perHost=%d total=%d", scaledTr.MaxIdleConnsPerHost, scaledTr.MaxIdleConns)
+	}
+}

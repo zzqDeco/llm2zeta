@@ -96,7 +96,7 @@ func NewServer(cfg Config) (*Server, error) {
 		drain = 2 * time.Second
 	}
 	return &Server{
-		inner: httpadapter.NewServer(cfg.ListenAddr, h, drain),
+		inner: httpadapter.NewServer(cfg.ListenAddr, h, drain, cfg.UpstreamTimeout+15*time.Second),
 		obs:   obs,
 	}, nil
 }
@@ -145,6 +145,7 @@ func buildHandler(cfg Config) (*httpadapter.Handler, *observability.Runtime, err
 		AnthropicVersion:     cfg.AnthropicVersion,
 		ExtraHeaders:         cfg.ExtraHeaders,
 		AllowPrivateUpstream: cfg.AllowPrivateUpstream,
+		MaxIdleConnsPerHost:  cfg.MaxConcurrency * 2,
 		HTTPClient:           cfg.HTTPClient,
 		Observer:             observer,
 		Propagator:           propagator,
