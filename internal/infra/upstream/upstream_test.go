@@ -63,7 +63,7 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 			gotVer = r.Header.Get("anthropic-version")
 			_ = json.NewDecoder(r.Body).Decode(&gotBody)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"msg-1","model":"deepseek-v4.1-flash","stop_reason":"end_turn","content":[{"type":"thinking","text":"ignored"},{"type":"text","text":"<|editable_region_start|>\nreturn a+b\n<|editable_region_end|>"}],"usage":{"input_tokens":50,"output_tokens":12}}`))
+			_, _ = w.Write([]byte(`{"id":"msg-1","model":"deepseek-v4.1-flash","stop_reason":"end_turn","content":[{"type":"thinking","text":"ignored"},{"type":"text","text":"<|editable_region_start|>\nreturn a+b\n<|editable_region_end|>"}],"usage":{"input_tokens":50,"output_tokens":12,"cache_read_input_tokens":1200,"cache_creation_input_tokens":40}}`))
 		}))
 		defer srv.Close()
 
@@ -94,7 +94,11 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 		if thinking == nil || thinking["type"] != "disabled" {
 			t.Fatalf("expected thinking disabled payload, got %v", gotBody["thinking"])
 		}
-		if res.Text != "<|editable_region_start|>\nreturn a+b\n<|editable_region_end|>" || res.Usage.TotalTokens != 62 {
+		if res.Text != "<|editable_region_start|>\nreturn a+b\n<|editable_region_end|>" ||
+			res.Usage.PromptTokens != 1290 ||
+			res.Usage.CacheReadTokens != 1200 ||
+			res.Usage.CacheCreationTokens != 40 ||
+			res.Usage.TotalTokens != 1302 {
 			t.Fatalf("unexpected response %+v", res)
 		}
 	})
@@ -107,7 +111,7 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&gotBody)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"resp-1","model":"gpt-4.1-mini","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"<|editable_region_start|>\nok()\n<|editable_region_end|>"}]}],"usage":{"input_tokens":30,"output_tokens":9,"total_tokens":39}}`))
+			_, _ = w.Write([]byte(`{"id":"resp-1","model":"gpt-4.1-mini","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"<|editable_region_start|>\nok()\n<|editable_region_end|>"}]}],"usage":{"input_tokens":30,"output_tokens":9,"total_tokens":39,"input_tokens_details":{"cached_tokens":24}}}`))
 		}))
 		defer srv.Close()
 
@@ -134,7 +138,7 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 		if gotBody["store"] != false || reasoning == nil || reasoning["effort"] != "minimal" {
 			t.Fatalf("unexpected responses body: %v", gotBody)
 		}
-		if res.Text != "<|editable_region_start|>\nok()\n<|editable_region_end|>" || res.Usage.TotalTokens != 39 {
+		if res.Text != "<|editable_region_start|>\nok()\n<|editable_region_end|>" || res.Usage.TotalTokens != 39 || res.Usage.CacheReadTokens != 24 {
 			t.Fatalf("unexpected responses result %+v", res)
 		}
 	})
@@ -145,7 +149,7 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 				t.Errorf("unexpected path %s", r.URL.Path)
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"chat-1","model":"qwen","choices":[{"finish_reason":"stop","message":{"content":"hello"}}],"usage":{"prompt_tokens":11,"completion_tokens":2,"total_tokens":13}}`))
+			_, _ = w.Write([]byte(`{"id":"chat-1","model":"qwen","choices":[{"finish_reason":"stop","message":{"content":"hello"}}],"usage":{"prompt_tokens":11,"completion_tokens":2,"total_tokens":13,"prompt_tokens_details":{"cached_tokens":8}}}`))
 		}))
 		defer srv.Close()
 
@@ -167,7 +171,7 @@ func TestUpstreamAllFourProtocols(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Complete: %v", err)
 		}
-		if res.Text != "hello" || res.Usage.TotalTokens != 13 {
+		if res.Text != "hello" || res.Usage.TotalTokens != 13 || res.Usage.CacheReadTokens != 8 {
 			t.Fatalf("unexpected chat result %+v", res)
 		}
 	})

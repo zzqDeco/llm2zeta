@@ -15,8 +15,8 @@
 | :--- | :--- |
 | `service-initializing`, `service-stopped` | Process lifecycle, listen mode, configured protocol, model name, version/SHA |
 | `http-request` | Route template, HTTP method, status code, response bytes, nanosecond `event.duration` (fast successful `/healthz` and `/readyz` probes suppressed at `info` level) |
-| `completion` | End-to-end prediction handling: `request_id`, prompt mode (`zeta1` / `raw`), protocol, model, prompt/output byte lengths, token counts, nanosecond duration, outcome & safe error code |
-| `upstream-call` | Single upstream HTTP invocation: protocol, model, HTTP status, headers/total nanosecond duration, input/output token counts, safe error code & error fingerprint |
+| `completion` | End-to-end prediction handling: `request_id`, prompt mode (`zeta1` / `raw`), protocol, model, prompt/output byte lengths, token counts (`prompt`, `completion`, `cache_read`, `cache_creation`), nanosecond duration, outcome & safe error code |
+| `upstream-call` | Single upstream HTTP invocation: protocol, model, HTTP status, headers/total nanosecond duration, token counts (`prompt`, `completion`, `cache_read`, `cache_creation`), safe error code & error fingerprint |
 | `pprof-listening`, `pprof-stopped`, `pprof-rejected` | Optional loopback-only runtime profiling lifecycle (`PPROF_ADDR=127.0.0.1:6060`; non-loopback addresses rejected) |
 
 ## Operator Log Inspection

@@ -47,9 +47,11 @@ func TestECSZapLoggingAndStrictRedaction(t *testing.T) {
 		Model:            "deepseek-v4.1-flash",
 		PromptBytes:      400,
 		OutputBytes:      96,
-		PromptTokens:     110,
-		CompletionTokens: 22,
-		Duration:         150 * time.Millisecond,
+		PromptTokens:        110,
+		CompletionTokens:    22,
+		CacheReadTokens:     96,
+		CacheCreationTokens: 14,
+		Duration:            150 * time.Millisecond,
 		Outcome:          "failure",
 		ErrorCode:        domain.CodeUpstreamError,
 		Cause:            errors.New("upstream echoed " + secretKey),
@@ -86,6 +88,9 @@ func TestECSZapLoggingAndStrictRedaction(t *testing.T) {
 	}
 	if second["error.code"] != "upstream_error" || second["error.fingerprint"] == "" || second["error.fingerprint"] == nil {
 		t.Fatalf("expected error.code and error.fingerprint, got code=%v fp=%v", second["error.code"], second["error.fingerprint"])
+	}
+	if second["custom.tokens.cache_read"] != float64(96) || second["custom.tokens.cache_creation"] != float64(14) {
+		t.Fatalf("expected cache token metrics in ECS log, got cache_read=%v cache_creation=%v", second["custom.tokens.cache_read"], second["custom.tokens.cache_creation"])
 	}
 }
 

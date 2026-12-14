@@ -297,15 +297,17 @@ func (b *baseTransport) doJSON(
 
 func (b *baseTransport) recordSuccess(ctx context.Context, reqID, model string, raw rawCallResult, usage domain.Usage) {
 	b.observer.RecordUpstreamCall(ctx, domain.UpstreamCallEvent{
-		RequestID:        reqID,
-		Protocol:         b.protocol,
-		Model:            model,
-		HTTPStatus:       raw.statusCode,
-		HeadersLatency:   raw.headersLatency,
-		TotalLatency:     raw.totalLatency,
-		PromptTokens:     usage.PromptTokens,
-		CompletionTokens: usage.CompletionTokens,
-		Outcome:          "success",
+		RequestID:           reqID,
+		Protocol:            b.protocol,
+		Model:               model,
+		HTTPStatus:          raw.statusCode,
+		HeadersLatency:      raw.headersLatency,
+		TotalLatency:        raw.totalLatency,
+		PromptTokens:        usage.PromptTokens,
+		CompletionTokens:    usage.CompletionTokens,
+		CacheReadTokens:     usage.CacheReadTokens,
+		CacheCreationTokens: usage.CacheCreationTokens,
+		Outcome:             "success",
 	})
 }
 

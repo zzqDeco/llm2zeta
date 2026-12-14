@@ -205,16 +205,18 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 	}
 
 	s.observer.RecordCompletion(ctx, domain.CompletionEvent{
-		RequestID:        reqID,
-		Protocol:         protocol,
-		PromptMode:       mode,
-		Model:            respModel,
-		PromptBytes:      promptBytes,
-		OutputBytes:      len(outputText),
-		PromptTokens:     usage.PromptTokens,
-		CompletionTokens: usage.CompletionTokens,
-		Duration:         s.clock.Now().Sub(start),
-		Outcome:          "success",
+		RequestID:           reqID,
+		Protocol:            protocol,
+		PromptMode:          mode,
+		Model:               respModel,
+		PromptBytes:         promptBytes,
+		OutputBytes:         len(outputText),
+		PromptTokens:        usage.PromptTokens,
+		CompletionTokens:    usage.CompletionTokens,
+		CacheReadTokens:     usage.CacheReadTokens,
+		CacheCreationTokens: usage.CacheCreationTokens,
+		Duration:            s.clock.Now().Sub(start),
+		Outcome:             "success",
 	})
 	return result, nil
 }

@@ -47,9 +47,12 @@ type responsesResponse struct {
 		Reason string `json:"reason"`
 	} `json:"incomplete_details"`
 	Usage struct {
-		InputTokens  int `json:"input_tokens"`
-		OutputTokens int `json:"output_tokens"`
-		TotalTokens  int `json:"total_tokens"`
+		InputTokens        int `json:"input_tokens"`
+		OutputTokens       int `json:"output_tokens"`
+		TotalTokens        int `json:"total_tokens"`
+		InputTokensDetails struct {
+			CachedTokens int `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
 	} `json:"usage"`
 }
 
@@ -106,6 +109,7 @@ func (c *responsesClient) Complete(ctx context.Context, req domain.UpstreamReque
 		PromptTokens:     parsed.Usage.InputTokens,
 		CompletionTokens: parsed.Usage.OutputTokens,
 		TotalTokens:      totalTokens,
+		CacheReadTokens:  parsed.Usage.InputTokensDetails.CachedTokens,
 	}
 	c.base.recordSuccess(ctx, req.RequestID, req.Model, raw, usage)
 

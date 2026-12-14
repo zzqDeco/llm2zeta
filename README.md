@@ -96,7 +96,7 @@ Print a ready-to-paste snippet with `./bin/llm2zeta zed-config`, or add:
       "model": "deepseek-v4.1-flash",
       "prompt_format": "zeta",
       "max_output_tokens": 256,
-      "prediction_debounce": 75
+      "prediction_debounce": 200
     }
   }
 }
