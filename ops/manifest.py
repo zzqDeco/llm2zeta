@@ -47,7 +47,7 @@ def cmd_create(args: argparse.Namespace) -> None:
         if not art_dir.is_dir():
             raise SystemExit(f"Artifacts directory not found: {art_dir}")
         for entry in sorted(art_dir.iterdir()):
-            if entry.is_file() and entry.name != "SHA256SUMS":
+            if entry.is_file() and entry.name not in ("SHA256SUMS", "release-manifest.json"):
                 artifacts[entry.name] = sha256_file(entry)
 
     manifest = {

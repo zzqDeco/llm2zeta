@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM golang:1.24.4-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.24.4-alpine AS builder
 WORKDIR /src
 RUN apk add --no-cache ca-certificates
 COPY go.mod go.sum ./
@@ -9,9 +9,11 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY pkg/ ./pkg/
 
+ARG TARGETOS=linux
+ARG TARGETARCH
 ARG APP_VERSION=dev
 ARG GIT_SHA=dev
-RUN CGO_ENABLED=0 GOOS=linux GOTOOLCHAIN=local go build \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} GOTOOLCHAIN=local go build \
     -trimpath \
     -ldflags="-s -w -X github.com/zzqDeco/llm2zeta/internal/adapter/cli.BuildVersion=${APP_VERSION} -X github.com/zzqDeco/llm2zeta/internal/adapter/cli.BuildSHA=${GIT_SHA}" \
     -o /out/llm2zeta ./cmd/llm2zeta

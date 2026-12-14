@@ -120,8 +120,9 @@ jobs:
             --sha "$SHA" \
             --main-sha "$SHA" \
             --image "$IMAGE_REF" \
-            --artifacts-dir dist > dist/release-manifest.json
-          python3 ops/manifest.py verify --manifest dist/release-manifest.json
+            --artifacts-dir dist > /tmp/release-manifest.json
+          python3 ops/manifest.py verify --manifest /tmp/release-manifest.json
+          mv /tmp/release-manifest.json dist/release-manifest.json
 
       - name: Create permanent tag and GitHub Release
         env:
