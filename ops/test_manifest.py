@@ -22,6 +22,8 @@ class TestManifestTool(unittest.TestCase):
             art_dir = tmp_path / "dist"
             art_dir.mkdir()
             (art_dir / "llm2zeta-linux-amd64").write_bytes(b"binary-bytes")
+            (art_dir / "release-manifest.json").write_bytes(b"")
+            (art_dir / "SHA256SUMS").write_bytes(b"")
 
             created = subprocess.run(
                 [
@@ -51,6 +53,8 @@ class TestManifestTool(unittest.TestCase):
             self.assertEqual(parsed["version"], "v0.1.0")
             self.assertEqual(parsed["image"], GOOD_IMG)
             self.assertIn("llm2zeta-linux-amd64", parsed["artifacts"])
+            self.assertNotIn("release-manifest.json", parsed["artifacts"])
+            self.assertNotIn("SHA256SUMS", parsed["artifacts"])
 
             verified = subprocess.run(
                 [sys.executable, str(MANIFEST_PY), "verify", "--manifest", str(manifest_path)],
