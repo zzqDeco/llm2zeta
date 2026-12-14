@@ -112,9 +112,12 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 		return domain.CompletionResult{}, err
 	}
 
-	release, err := s.limiter.Acquire(ctx)
+	callCtx, cancel := context.WithTimeout(ctx, s.cfg.UpstreamTimeout)
+	defer cancel()
+
+	release, err := s.limiter.Acquire(callCtx)
 	if err != nil {
-		domErr := domain.NewCanceledError(err)
+		domErr := classifyCallError(ctx, callCtx, err)
 		s.recordFailure(ctx, reqID, protocol, domain.PromptModeRaw, model, promptBytes, start, domErr)
 		return domain.CompletionResult{}, domErr
 	}
@@ -160,9 +163,6 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 		upReq.RawPrompt = req.Prompt
 		upReq.PromptMode = mode
 	}
-
-	callCtx, cancel := context.WithTimeout(ctx, s.cfg.UpstreamTimeout)
-	defer cancel()
 
 	upResp, callErr := s.upstream.Complete(callCtx, upReq)
 	if callErr != nil {

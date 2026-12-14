@@ -1,4 +1,4 @@
-.PHONY: test vet build check-arch check-ops verify run
+.PHONY: test bench vet build check-arch check-ops verify run
 
 VERSION ?= dev
 SHA ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo dev)
@@ -6,6 +6,9 @@ LDFLAGS := -s -w -X github.com/zzqDeco/llm2zeta/internal/adapter/cli.BuildVersio
 
 test:
 	go test -race -v ./...
+
+bench:
+	go test -run=^$$ -bench=. -benchmem ./...
 
 vet:
 	go vet ./...

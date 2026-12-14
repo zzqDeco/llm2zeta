@@ -8,6 +8,8 @@ import (
 	"time"
 )
 
+const DefaultWriteTimeout = 60 * time.Second
+
 // Server wraps net/http.Server with readiness drain and graceful shutdown.
 type Server struct {
 	httpServer *http.Server
@@ -16,20 +18,30 @@ type Server struct {
 }
 
 // NewServer creates a hardened net/http.Server wrapping handler.
-func NewServer(addr string, handler *Handler, drainGrace time.Duration) *Server {
+// writeTimeout is clamped to at least DefaultWriteTimeout so long upstream
+// timeouts are never prematurely cut off by the HTTP server.
+func NewServer(addr string, handler *Handler, drainGrace, writeTimeout time.Duration) *Server {
+	if writeTimeout < DefaultWriteTimeout {
+		writeTimeout = DefaultWriteTimeout
+	}
 	return &Server{
 		httpServer: &http.Server{
 			Addr:              addr,
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       30 * time.Second,
-			WriteTimeout:      60 * time.Second,
+			WriteTimeout:      writeTimeout,
 			IdleTimeout:       120 * time.Second,
 			MaxHeaderBytes:    32 * 1024,
 		},
 		handler:    handler,
 		drainGrace: drainGrace,
 	}
+}
+
+// WriteTimeout returns the effective HTTP server write timeout.
+func (s *Server) WriteTimeout() time.Duration {
+	return s.httpServer.WriteTimeout
 }
 
 // Serve accepts incoming connections on ln until ctx is canceled, then flips

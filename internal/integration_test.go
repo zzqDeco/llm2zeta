@@ -132,3 +132,72 @@ func TestEndToEndAuthGzipDrainAndLogRedaction(t *testing.T) {
 		}
 	}
 }
+
+func TestEndToEndQueueTimeoutBounded(t *testing.T) {
+	upSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		timer := time.NewTimer(250 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"msg-q","model":"m","stop_reason":"end_turn","content":[{"type":"text","text":"<|editable_region_start|>\nok\n<|editable_region_end|>"}],"usage":{"input_tokens":10,"output_tokens":4}}`))
+		case <-r.Context().Done():
+			return
+		}
+	}))
+	defer upSrv.Close()
+
+	upClient, err := upstream.NewClient(upstream.Config{
+		Protocol:             domain.ProtocolMessages,
+		EndpointURL:          upSrv.URL,
+		AllowPrivateUpstream: true,
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	svc, err := app.NewCompletionService(app.ServiceConfig{
+		DefaultModel:    "m",
+		ForceModel:      true,
+		UpstreamTimeout: 120 * time.Millisecond,
+		MaxConcurrency:  1,
+	}, upClient, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("NewCompletionService: %v", err)
+	}
+	handler := httpadapter.NewHandler(httpadapter.Config{
+		Protocol: domain.ProtocolMessages,
+		Model:    "m",
+	}, svc, nil, nil)
+
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	const workers = 5
+	statuses := make(chan int, workers)
+	start := time.Now()
+	for i := 0; i < workers; i++ {
+		go func() {
+			resp, err := http.Post(srv.URL+"/v1/completions", "application/json", strings.NewReader(`{"prompt":"hi"}`))
+			if err != nil {
+				statuses <- 0
+				return
+			}
+			_ = resp.Body.Close()
+			statuses <- resp.StatusCode
+		}()
+	}
+
+	var got504 int
+	for i := 0; i < workers; i++ {
+		if <-statuses == http.StatusGatewayTimeout {
+			got504++
+		}
+	}
+	elapsed := time.Since(start)
+	if got504 != workers {
+		t.Fatalf("expected all %d requests to time out with 504 within bounded timeout, got %d", workers, got504)
+	}
+	if elapsed > 400*time.Millisecond {
+		t.Fatalf("queued requests exceeded bounded timeout: elapsed=%v", elapsed)
+	}
+}

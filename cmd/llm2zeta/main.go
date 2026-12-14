@@ -101,6 +101,7 @@ func buildService(cfg config.Config, obs *observability.Runtime) (*app.Completio
 		AnthropicVersion:     cfg.AnthropicVersion,
 		ExtraHeaders:         cfg.ExtraHeaders,
 		AllowPrivateUpstream: cfg.AllowPrivateUpstream,
+		MaxIdleConnsPerHost:  cfg.MaxConcurrency * 2,
 		Observer:             observer,
 		Propagator:           propagator,
 	})
@@ -173,7 +174,7 @@ func runServe(ctx context.Context, fv cli.FlagValues) error {
 		zap.Bool("custom.disable_thinking", cfg.DisableThinking),
 	)
 
-	srv := httpadapter.NewServer(cfg.ListenAddr, handler, cfg.DrainGrace)
+	srv := httpadapter.NewServer(cfg.ListenAddr, handler, cfg.DrainGrace, cfg.UpstreamTimeout+15*time.Second)
 	err = srv.ListenAndServe(ctx)
 	obs.LogLifecycle("service-stopped")
 	return err
