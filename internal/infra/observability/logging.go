@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"go.elastic.co/ecszap"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -83,10 +82,10 @@ func New(cfg Config) *Runtime {
 			zap.String("labels.commit_sha", cfg.SHA),
 		)
 
+	// Keep TracerProvider and TextMapPropagator strictly instance-scoped so
+	// embedding pkg/llm2zeta never mutates a host application's global OTel config.
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
 	prop := propagation.TraceContext{}
-	otel.SetTracerProvider(tp)
-	otel.SetTextMapPropagator(prop)
 
 	return &Runtime{
 		logger:     logger,
@@ -123,6 +122,22 @@ func (r *Runtime) LogLifecycle(action string, fields ...zap.Field) {
 	all = append(all, zap.String("event.action", action), zap.String("event.outcome", "success"))
 	all = append(all, fields...)
 	r.logger.Info(action, all...)
+}
+
+// LogLifecycleFailure emits a safe service lifecycle failure event without
+// exposing raw error text.
+func (r *Runtime) LogLifecycleFailure(action string, err error, fields ...zap.Field) {
+	if r == nil || r.logger == nil {
+		return
+	}
+	all := make([]zap.Field, 0, len(fields)+3)
+	all = append(all,
+		zap.String("event.action", action),
+		zap.String("event.outcome", "failure"),
+		zap.String("error.fingerprint", FingerprintError(err)),
+	)
+	all = append(all, fields...)
+	r.logger.Warn(action, all...)
 }
 
 // StartServerSpan extracts W3C trace headers and starts a server span.
@@ -332,6 +347,14 @@ func sanitizeFields(fields []zapcore.Field) []zapcore.Field {
 	for i, f := range fields {
 		if isForbiddenKey(f.Key) {
 			out[i] = zap.String(f.Key, "[REDACTED]")
+			continue
+		}
+		if f.Type == zapcore.ErrorType {
+			if errVal, ok := f.Interface.(error); ok && errVal != nil {
+				out[i] = zap.String(f.Key, "[REDACTED_ERROR:"+FingerprintError(errVal)+"]")
+			} else {
+				out[i] = zap.String(f.Key, "[REDACTED_ERROR]")
+			}
 			continue
 		}
 		if f.Type == zapcore.ReflectType || f.Type == zapcore.ObjectMarshalerType || f.Type == zapcore.ArrayMarshalerType {

@@ -156,6 +156,23 @@ func TestFormatAndParseZeta1Prompt(t *testing.T) {
 	}
 }
 
+func TestParseZeta1PromptWhenDiffContainsLiteralSectionHeaders(t *testing.T) {
+	events := "User edited internal/domain/zeta_prompt.go:\n```diff\n+const excerptMarker = \"### User Excerpt:\"\n+### User Excerpt:\n```"
+	excerpt := "```internal/domain/zeta_prompt.go\npackage domain\n<|editable_region_start|>\nfunc Parse() {\n\t<|user_cursor_is_here|>\n}\n<|editable_region_end|>\n```"
+	formatted := domain.FormatZeta1Prompt(events, excerpt)
+
+	parts, ok := domain.ParseZeta1Prompt(formatted)
+	if !ok {
+		t.Fatalf("expected ParseZeta1Prompt to succeed")
+	}
+	if parts.UserEdits != events {
+		t.Fatalf("UserEdits split at wrong header:\ngot:  %q\nwant: %q", parts.UserEdits, events)
+	}
+	if parts.UserExcerpt != excerpt {
+		t.Fatalf("UserExcerpt mismatch:\ngot:  %q\nwant: %q", parts.UserExcerpt, excerpt)
+	}
+}
+
 func TestBuildInstructionPromptFallbackRaw(t *testing.T) {
 	raw := "<|fim_prefix|>func add(a, b int) int {\n    return <|fim_suffix|>\n}<|fim_middle|>"
 	sys, user, mode, _ := domain.BuildInstructionPrompt(raw, "")
@@ -205,6 +222,13 @@ func TestCleanCompletionOutput(t *testing.T) {
 			mode: domain.PromptModeZeta1,
 			wrap: true,
 			want: "<|editable_region_start|>\n    x := 1\n    return x\n<|editable_region_end|>",
+		},
+		{
+			name: "zeta1 markdown fence followed by trailing prose",
+			raw:  "```go\n    return a + b\n```\nHope this helps!",
+			mode: domain.PromptModeZeta1,
+			wrap: true,
+			want: "<|editable_region_start|>\n    return a + b\n<|editable_region_end|>",
 		},
 		{
 			name: "zeta1 unwrapped output",

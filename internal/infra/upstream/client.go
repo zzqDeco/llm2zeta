@@ -214,7 +214,7 @@ func (b *baseTransport) doJSON(
 		}
 	}
 	for k, v := range b.extraHeaders {
-		if k != "" && v != "" {
+		if k != "" && v != "" && !isProtectedTransportHeader(k) {
 			httpReq.Header.Set(k, v)
 		}
 	}
@@ -327,7 +327,11 @@ func (b *baseTransport) recordSuccess(ctx context.Context, reqID, model string, 
 }
 
 func (b *baseTransport) recordDecodeFailure(ctx context.Context, reqID, model string, raw rawCallResult, err error) *domain.Error {
-	domErr := domain.NewUpstreamError("invalid JSON response from upstream", raw.statusCode, err)
+	return b.recordProtocolFailure(ctx, reqID, model, raw, "invalid JSON response from upstream", err)
+}
+
+func (b *baseTransport) recordProtocolFailure(ctx context.Context, reqID, model string, raw rawCallResult, publicMsg string, cause error) *domain.Error {
+	domErr := domain.NewUpstreamError(publicMsg, raw.statusCode, cause)
 	b.observer.RecordUpstreamCall(ctx, domain.UpstreamCallEvent{
 		RequestID:      reqID,
 		Protocol:       b.protocol,
@@ -337,9 +341,18 @@ func (b *baseTransport) recordDecodeFailure(ctx context.Context, reqID, model st
 		TotalLatency:   raw.totalLatency,
 		Outcome:        "failure",
 		ErrorCode:      domErr.Code,
-		Cause:          err,
+		Cause:          cause,
 	})
 	return domErr
+}
+
+func isProtectedTransportHeader(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "host", "content-length", "transfer-encoding", "connection", "te", "trailer", "upgrade":
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *baseTransport) applyAuth(h http.Header) {

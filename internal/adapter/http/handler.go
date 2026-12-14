@@ -80,6 +80,7 @@ type rawCompletionRequest struct {
 	MaxTokens   int             `json:"max_tokens"`
 	Temperature *float64        `json:"temperature"`
 	Stop        json.RawMessage `json:"stop"`
+	Stream      bool            `json:"stream"`
 }
 
 type rawCompletionResponse struct {
@@ -113,6 +114,10 @@ func (h *Handler) handleCompletions(w http.ResponseWriter, r *http.Request, reqI
 	var req rawCompletionRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		_, code := writeDomainError(w, domain.NewInvalidRequestError("invalid JSON request body", err))
+		return code
+	}
+	if req.Stream {
+		_, code := writeDomainError(w, domain.NewInvalidRequestError("streaming completions are not supported", nil))
 		return code
 	}
 

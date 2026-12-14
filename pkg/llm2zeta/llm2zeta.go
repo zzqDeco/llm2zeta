@@ -72,14 +72,35 @@ type Server struct {
 	obs   *observability.Runtime
 }
 
+// ManagedHandler wraps an http.Handler together with a Shutdown hook that
+// flushes optional ECS logging and tracer resources when embedding llm2zeta.
+type ManagedHandler struct {
+	http.Handler
+	obs *observability.Runtime
+}
+
+// Shutdown flushes optional observability resources owned by this handler.
+func (m *ManagedHandler) Shutdown(ctx context.Context) error {
+	if m != nil && m.obs != nil {
+		m.obs.Shutdown(ctx)
+	}
+	return nil
+}
+
 // NewHandler constructs a standard net/http.Handler serving /v1/completions,
 // /healthz, /readyz, and /version.
 func NewHandler(cfg Config) (http.Handler, error) {
-	h, _, err := buildHandler(cfg)
+	return NewManagedHandler(cfg)
+}
+
+// NewManagedHandler constructs a ManagedHandler whose Shutdown method cleanly
+// flushes logger and tracer resources when EnableECSLogging is true.
+func NewManagedHandler(cfg Config) (*ManagedHandler, error) {
+	h, obs, err := buildHandler(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return h, nil
+	return &ManagedHandler{Handler: h, obs: obs}, nil
 }
 
 // NewServer constructs a standalone HTTP server ready for ListenAndServe.

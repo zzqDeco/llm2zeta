@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.uber.org/zap"
 
 	"github.com/zzqDeco/llm2zeta/internal/domain"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestECSZapLoggingAndStrictRedaction(t *testing.T) {
+	prevGlobalTP := otel.GetTracerProvider()
 	var buf bytes.Buffer
 	rt := observability.New(observability.Config{
 		Service: "llm2zeta",
@@ -26,6 +28,10 @@ func TestECSZapLoggingAndStrictRedaction(t *testing.T) {
 		Output:  &buf,
 	})
 	defer rt.Shutdown(context.Background())
+
+	if otel.GetTracerProvider() != prevGlobalTP {
+		t.Fatalf("observability.New must not mutate global OpenTelemetry TracerProvider")
+	}
 
 	hdr := http.Header{}
 	hdr.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00")
@@ -37,6 +43,7 @@ func TestECSZapLoggingAndStrictRedaction(t *testing.T) {
 	rt.Logger().Info("policy-check",
 		zap.String("api_key", secretKey),
 		zap.String("prompt", secretCode),
+		zap.Error(errors.New("untrusted err leaking "+secretKey)),
 		zap.Any("raw_struct", struct{ Secret string }{Secret: secretKey}),
 	)
 
@@ -102,5 +109,48 @@ func TestLoopbackPprofRejectsNonLoopback(t *testing.T) {
 	stop, ok := observability.StartLoopbackPprof(context.Background(), "0.0.0.0:6060", rt)
 	if ok || stop != nil {
 		t.Fatalf("expected non-loopback pprof bind to be rejected")
+	}
+}
+
+func TestLoopbackPprofGuardsDebugAndSeconds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var buf bytes.Buffer
+	rt := observability.New(observability.Config{Output: &buf, Level: "info"})
+	defer rt.Shutdown(context.Background())
+
+	stop, ok := observability.StartLoopbackPprof(ctx, "127.0.0.1:0", rt)
+	if !ok || stop == nil {
+		t.Fatalf("expected loopback pprof to start")
+	}
+	defer func() { _ = stop(context.Background()) }()
+
+	// Extract actual listening addr from lifecycle log line.
+	var rec map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(buf.String())), &rec); err != nil {
+		t.Fatalf("parse lifecycle log: %v", err)
+	}
+	addr, _ := rec["custom.pprof.addr"].(string)
+	if addr == "" {
+		t.Fatalf("missing custom.pprof.addr in %v", rec)
+	}
+
+	resp, err := http.Get("http://" + addr + "/debug/pprof/goroutine?debug=2")
+	if err != nil {
+		t.Fatalf("get debug=2: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for debug=2, got %d", resp.StatusCode)
+	}
+
+	resp2, err := http.Get("http://" + addr + "/debug/pprof/profile?seconds=999")
+	if err != nil {
+		t.Fatalf("get seconds=999: %v", err)
+	}
+	_ = resp2.Body.Close()
+	if resp2.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for seconds=999, got %d", resp2.StatusCode)
 	}
 }

@@ -89,3 +89,45 @@ func TestRemoteListenDefaultsPrivateUpstreamDenied(t *testing.T) {
 		t.Fatalf("expected non-loopback listen to default allow_private_upstream=false")
 	}
 }
+
+func TestYAMLPreservesLiteralDollarSignsAndValidationBounds(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	yamlContent := `
+listen: 127.0.0.1:8787
+protocol: messages
+upstream_url: https://api.example.com/v1/messages
+model: test-model
+api_key: "prefix-${REAL_ENV}-literal-$notanenv-$1"
+system_prompt: "Keep $HOME and $1 literal"
+`
+	if err := os.WriteFile(cfgPath, []byte(yamlContent), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	lookup := func(k string) (string, bool) {
+		if k == "REAL_ENV" {
+			return "EXPANDED", true
+		}
+		return "", false
+	}
+
+	cfg, err := config.Load(config.Overrides{ConfigFile: cfgPath}, lookup)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.APIKey != "prefix-EXPANDED-literal-$notanenv-$1" {
+		t.Fatalf("APIKey corrupted by bare dollar expansion: %q", cfg.APIKey)
+	}
+	if cfg.SystemPrompt != "Keep $HOME and $1 literal" {
+		t.Fatalf("SystemPrompt corrupted by bare dollar expansion: %q", cfg.SystemPrompt)
+	}
+
+	negConc := -1
+	if _, err := config.Load(config.Overrides{ConfigFile: cfgPath, MaxConcurrency: &negConc}, lookup); err == nil {
+		t.Fatalf("expected negative max_concurrency to fail validation")
+	}
+	badTemp := 2.5
+	if _, err := config.Load(config.Overrides{ConfigFile: cfgPath, Temperature: &badTemp}, lookup); err == nil {
+		t.Fatalf("expected out-of-range temperature to fail validation")
+	}
+}

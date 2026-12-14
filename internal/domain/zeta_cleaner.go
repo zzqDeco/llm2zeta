@@ -89,8 +89,9 @@ func stripThinkBlocks(s string) string {
 	return s
 }
 
-// stripOuterCodeFence strips a single wrapping markdown code fence while
-// preserving leading indentation of the code inside.
+// stripOuterCodeFence strips a single wrapping markdown code fence (including
+// any trailing prose after the closing fence line) while preserving leading
+// indentation of the code inside.
 func stripOuterCodeFence(s string) string {
 	trimmedLead := strings.TrimLeft(s, " \t\r\n")
 	if !strings.HasPrefix(trimmedLead, "```") {
@@ -101,8 +102,36 @@ func stripOuterCodeFence(s string) string {
 		return s
 	}
 	body := trimmedLead[nl+1:]
-	body = trimTrailingFenceLine(body)
-	return body
+
+	// Find a closing fence line ("```") even if the model added trailing prose after it.
+	if endIdx := findClosingFenceLine(body); endIdx >= 0 {
+		return body[:endIdx]
+	}
+	return trimTrailingFenceLine(body)
+}
+
+func findClosingFenceLine(body string) int {
+	offset := 0
+	for offset <= len(body) {
+		nl := strings.IndexByte(body[offset:], '\n')
+		var line string
+		var next int
+		if nl < 0 {
+			line = body[offset:]
+			next = len(body) + 1
+		} else {
+			line = body[offset : offset+nl]
+			next = offset + nl + 1
+		}
+		if strings.TrimSpace(line) == "```" {
+			if offset == 0 {
+				return 0
+			}
+			return offset - 1
+		}
+		offset = next
+	}
+	return -1
 }
 
 func trimTrailingFenceLine(s string) string {

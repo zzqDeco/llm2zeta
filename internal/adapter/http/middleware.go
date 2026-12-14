@@ -41,7 +41,7 @@ func (h *Handler) wrapRoute(route string, requireAuth bool, next func(w http.Res
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		reqID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
-		if reqID == "" || len(reqID) > 64 {
+		if !isSafeRequestID(reqID) {
 			reqID = newRequestID()
 		}
 		w.Header().Set("X-Request-Id", reqID)
@@ -133,6 +133,20 @@ func readBoundedBody(r *http.Request, maxBytes int64) ([]byte, error) {
 		return nil, domain.NewPayloadTooLargeError("request body exceeds maximum allowed size")
 	}
 	return data, nil
+}
+
+func isSafeRequestID(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func newRequestID() string {

@@ -2,6 +2,7 @@ package llm2zeta_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -67,5 +68,22 @@ func TestPublicPackageNewHandler(t *testing.T) {
 	want := "<|editable_region_start|>\n\treturn a + b\n<|editable_region_end|>"
 	if len(resp.Choices) != 1 || resp.Choices[0].Text != want {
 		t.Fatalf("got choices=%+v, want %q", resp.Choices, want)
+	}
+}
+
+func TestManagedHandlerShutdown(t *testing.T) {
+	mh, err := llm2zeta.NewManagedHandler(llm2zeta.Config{
+		Protocol:             llm2zeta.ProtocolCompletions,
+		UpstreamURL:          "http://127.0.0.1:11434/v1/completions",
+		Model:                "zeta",
+		AllowPrivateUpstream: true,
+		EnableECSLogging:     true,
+		LogLevel:             "error",
+	})
+	if err != nil {
+		t.Fatalf("NewManagedHandler: %v", err)
+	}
+	if err := mh.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
 	}
 }
