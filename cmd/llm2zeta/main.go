@@ -14,16 +14,95 @@ import (
 	"github.com/zzqDeco/llm2zeta/internal/domain"
 	"github.com/zzqDeco/llm2zeta/internal/infra/config"
 	"github.com/zzqDeco/llm2zeta/internal/infra/observability"
+	"github.com/zzqDeco/llm2zeta/internal/infra/service"
 	"github.com/zzqDeco/llm2zeta/internal/infra/upstream"
 )
 
 func main() {
+	svcMgr := service.NewManager()
 	hooks := cli.Hooks{
-		Inspect: inspectConfig,
-		Serve:   runServe,
-		Probe:   runProbe,
+		Inspect:          inspectConfig,
+		Serve:            runServe,
+		Probe:            runProbe,
+		ServiceInstall:   adaptServiceInstall(svcMgr),
+		ServiceUninstall: adaptServiceUninstall(svcMgr),
+		ServiceRestart:   adaptServiceRestart(svcMgr),
+		ServiceStatus:    adaptServiceStatus(svcMgr),
 	}
 	os.Exit(cli.Execute(os.Args[1:], os.Stdout, os.Stderr, hooks))
+}
+
+func adaptServiceInstall(mgr *service.Manager) func(context.Context, cli.ServiceInstallOptions) (cli.ServiceInstallResult, error) {
+	return func(ctx context.Context, opts cli.ServiceInstallOptions) (cli.ServiceInstallResult, error) {
+		res, err := mgr.Install(ctx, service.InstallOptions{
+			OS:         opts.OS,
+			BinaryPath: opts.BinaryPath,
+			ConfigPath: opts.ConfigPath,
+			Name:       opts.Name,
+			DryRun:     opts.DryRun,
+		})
+		if err != nil {
+			return cli.ServiceInstallResult{}, err
+		}
+		return cli.ServiceInstallResult{
+			OS:          res.OS,
+			ServiceName: res.ServiceName,
+			UnitPath:    res.UnitPath,
+			LogPath:     res.LogPath,
+			BinaryPath:  res.BinaryPath,
+			ConfigPath:  res.ConfigPath,
+			Content:     res.Content,
+			DryRun:      res.DryRun,
+		}, nil
+	}
+}
+
+func adaptServiceUninstall(mgr *service.Manager) func(context.Context, cli.ServiceActionOptions) (cli.ServiceActionResult, error) {
+	return func(ctx context.Context, opts cli.ServiceActionOptions) (cli.ServiceActionResult, error) {
+		res, err := mgr.Uninstall(ctx, service.ActionOptions{OS: opts.OS, Name: opts.Name})
+		if err != nil {
+			return cli.ServiceActionResult{}, err
+		}
+		return cli.ServiceActionResult{
+			OS:          res.OS,
+			ServiceName: res.ServiceName,
+			UnitPath:    res.UnitPath,
+			LogPath:     res.LogPath,
+		}, nil
+	}
+}
+
+func adaptServiceRestart(mgr *service.Manager) func(context.Context, cli.ServiceActionOptions) (cli.ServiceActionResult, error) {
+	return func(ctx context.Context, opts cli.ServiceActionOptions) (cli.ServiceActionResult, error) {
+		res, err := mgr.Restart(ctx, service.ActionOptions{OS: opts.OS, Name: opts.Name})
+		if err != nil {
+			return cli.ServiceActionResult{}, err
+		}
+		return cli.ServiceActionResult{
+			OS:          res.OS,
+			ServiceName: res.ServiceName,
+			UnitPath:    res.UnitPath,
+			LogPath:     res.LogPath,
+		}, nil
+	}
+}
+
+func adaptServiceStatus(mgr *service.Manager) func(context.Context, cli.ServiceActionOptions) (cli.ServiceStatusResult, error) {
+	return func(ctx context.Context, opts cli.ServiceActionOptions) (cli.ServiceStatusResult, error) {
+		res, err := mgr.Status(ctx, service.ActionOptions{OS: opts.OS, Name: opts.Name})
+		if err != nil {
+			return cli.ServiceStatusResult{}, err
+		}
+		return cli.ServiceStatusResult{
+			OS:          res.OS,
+			ServiceName: res.ServiceName,
+			UnitPath:    res.UnitPath,
+			LogPath:     res.LogPath,
+			Installed:   res.Installed,
+			Running:     res.Running,
+			Detail:      res.Detail,
+		}, nil
+	}
 }
 
 func loadConfig(fv cli.FlagValues) (config.Config, error) {

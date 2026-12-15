@@ -7,13 +7,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/zzqDeco/llm2zeta/internal/adapter/cli"
 	httpadapter "github.com/zzqDeco/llm2zeta/internal/adapter/http"
 	"github.com/zzqDeco/llm2zeta/internal/app"
 	"github.com/zzqDeco/llm2zeta/internal/domain"
+	"github.com/zzqDeco/llm2zeta/internal/infra/config"
 	"github.com/zzqDeco/llm2zeta/internal/infra/observability"
 	"github.com/zzqDeco/llm2zeta/internal/infra/upstream"
 )
@@ -240,5 +243,37 @@ func TestStreamTrueRejectedAndRequestIDSanitized(t *testing.T) {
 	handler.ServeHTTP(safeRec, safeReq)
 	if got := safeRec.Header().Get("X-Request-Id"); got != "zed_req-123.abc" {
 		t.Fatalf("expected safe X-Request-Id to be preserved, got %q", got)
+	}
+}
+
+func TestInitTemplatesLoadCleanly(t *testing.T) {
+	protocols := []domain.Protocol{
+		domain.ProtocolCompletions,
+		domain.ProtocolMessages,
+		domain.ProtocolResponses,
+		domain.ProtocolChatCompletions,
+	}
+	dir := t.TempDir()
+	for _, proto := range protocols {
+		t.Run(string(proto), func(t *testing.T) {
+			cfgPath := filepath.Join(dir, string(proto)+".yaml")
+			var out, errBuf bytes.Buffer
+			code := cli.Execute([]string{"init", "--protocol", string(proto), "--output", cfgPath}, &out, &errBuf, cli.Hooks{})
+			if code != 0 {
+				t.Fatalf("init %s failed (code=%d): %s", proto, code, errBuf.String())
+			}
+			cfg, err := config.Load(config.Overrides{ConfigFile: cfgPath}, func(k string) (string, bool) {
+				if k == "LLM2ZETA_API_KEY" {
+					return "test-key", true
+				}
+				return "", false
+			})
+			if err != nil {
+				t.Fatalf("config.Load failed for %s init template: %v", proto, err)
+			}
+			if cfg.Protocol != proto {
+				t.Fatalf("expected protocol %s, got %s", proto, cfg.Protocol)
+			}
+		})
 	}
 }
