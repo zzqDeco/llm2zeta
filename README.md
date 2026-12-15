@@ -173,16 +173,24 @@ log_level: info
 | **Container image** | `docker pull ghcr.io/zzqdeco/llm2zeta:latest` *(multi-arch `amd64`/`arm64`)* |
 | **Build from source** | `make build` *(outputs `./bin/llm2zeta`)* |
 
-### 2. Validate & Start
+### 2. Initialize, Validate & Start
 
-Save your configuration to `~/.config/llm2zeta/config.yaml` (mode `0600`) or pass flags / environment variables directly, then validate with a live synthetic Zeta1 probe before starting:
+Generate a protocol-specific config file (`~/.config/llm2zeta/config.yaml`, mode `0600`), verify it with a live synthetic Zeta1 probe, and start the bridge:
 
 ```sh
-# Validate merged config and send one synthetic Zeta1 edit prediction to upstream
+# Generate a config tailored to your upstream wire protocol
+llm2zeta init \
+  --protocol messages \
+  --upstream-url https://api.example.com/v1/messages \
+  --model your-model
+
+# Validate merged config and send one synthetic Zeta1 edit prediction
+export LLM2ZETA_API_KEY="your-upstream-key"
 llm2zeta check --probe
 
-# Start the HTTP bridge on 127.0.0.1:8787
+# Start in the foreground — or install as a persistent background daemon
 llm2zeta serve
+# llm2zeta service install
 ```
 
 ### 3. Configure Zed
@@ -228,8 +236,10 @@ When `--config` / `-c` is omitted, `llm2zeta` checks `$LLM2ZETA_CONFIG`, `./llm2
 | Command | Purpose |
 | :--- | :--- |
 | `llm2zeta [serve] [flags]` | Start the HTTP bridge server (default subcommand) |
+| `llm2zeta init [flags]` | Generate a protocol-specific YAML config (`0600`, `--output -` to preview) |
 | `llm2zeta check [flags]` | Validate configuration; add `--probe` to send one live synthetic Zeta1 completion |
 | `llm2zeta zed-config [flags]` | Print a ready-to-paste `~/.config/zed/settings.json` snippet |
+| `llm2zeta service <action>` | Install, inspect, restart, or uninstall macOS LaunchAgent / Linux `systemd --user` service |
 | `llm2zeta version` | Print build version and commit SHA |
 
 </details>
@@ -286,10 +296,19 @@ See [docs/contracts/http-v1.md](docs/contracts/http-v1.md) for full request/resp
 
 ### Local Background Daemons
 
-Turnkey user-service templates are included under `deploy/local/`:
+Manage a persistent per-user background daemon on **macOS (`LaunchAgent`)** and **Linux (`systemd --user`)** directly from the CLI:
 
-- **macOS (`LaunchAgent`)**: [deploy/local/com.llm2zeta.agent.plist](deploy/local/com.llm2zeta.agent.plist)
-- **Linux (`systemd --user`)**: [deploy/local/llm2zeta.service](deploy/local/llm2zeta.service)
+```sh
+llm2zeta service install --dry-run   # preview generated plist / systemd unit
+llm2zeta service install             # validate config, install, and start on login
+llm2zeta service status              # check running state and log path
+llm2zeta service restart             # reload after config edit or binary upgrade
+llm2zeta service uninstall           # stop and remove the user service
+```
+
+- **macOS**: installs `~/Library/LaunchAgents/com.llm2zeta.agent.plist` (`ProcessType: Interactive` to avoid App Nap throttling) with redacted logs in `~/Library/Logs/llm2zeta/stderr.log`.
+- **Linux**: installs `~/.config/systemd/user/llm2zeta.service` (`NoNewPrivileges=true`, `PrivateTmp=true`) with logs via `journalctl --user -u llm2zeta.service -f`.
+- Manual templates are also available in [deploy/local/com.llm2zeta.agent.plist](deploy/local/com.llm2zeta.agent.plist) and [deploy/local/llm2zeta.service](deploy/local/llm2zeta.service).
 
 ### Remote Deployment (Docker Compose + Reverse Proxy)
 
@@ -315,7 +334,7 @@ docker logs llm2zeta 2>&1 | python3 ops/logs.py --action completion
 
 ## Go Package
 
-Embed `llm2zeta` directly in any Go `net/http` service via `github.com/zzqDeco/llm2zeta/pkg/llm2zeta`. All observability and OpenTelemetry state is strictly instance-scoped and never mutates process globals:
+Embed `llm2zeta` directly in any Go `net/http` service via `github.com/zzqDeco/llm2zeta/pkg/llm2zeta`. Use `NewManagedHandler` when enabling ECS logging so logger and tracer resources flush cleanly on shutdown (all OpenTelemetry state is strictly instance-scoped and never mutates process globals):
 
 ```go
 package main
@@ -403,6 +422,7 @@ make bench
 | [docs/architecture/logging.md](docs/architecture/logging.md) | ECS Zap log schema, trace correlation, and strict redaction rules |
 | [ops/README.md](ops/README.md) | Log filtering, opt-in live model acceptance, and immutable `release/v*` governance |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development workflow, verification matrix, and PR guidelines |
+| [CHANGELOG.md](CHANGELOG.md) | Release history and notable changes |
 
 ---
 

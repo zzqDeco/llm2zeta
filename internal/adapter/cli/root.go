@@ -79,20 +79,78 @@ type ProbeOutput struct {
 	OutputPreview    string
 }
 
+// ServiceInstallOptions configures background service installation via Hooks.
+type ServiceInstallOptions struct {
+	OS         string
+	BinaryPath string
+	ConfigPath string
+	Name       string
+	DryRun     bool
+}
+
+// ServiceInstallResult reports the result of a service installation or dry-run.
+type ServiceInstallResult struct {
+	OS          string
+	ServiceName string
+	UnitPath    string
+	LogPath     string
+	BinaryPath  string
+	ConfigPath  string
+	Content     string
+	DryRun      bool
+}
+
+// ServiceActionOptions selects an installed background service.
+type ServiceActionOptions struct {
+	OS   string
+	Name string
+}
+
+// ServiceActionResult reports the service target affected by restart or uninstall.
+type ServiceActionResult struct {
+	OS          string
+	ServiceName string
+	UnitPath    string
+	LogPath     string
+}
+
+// ServiceStatusResult reports installation and runtime state of the background service.
+type ServiceStatusResult struct {
+	OS          string
+	ServiceName string
+	UnitPath    string
+	LogPath     string
+	Installed   bool
+	Running     bool
+	Detail      string
+}
+
 // Hooks connects CLI commands to the composition root without importing infra.
 type Hooks struct {
-	Inspect func(flags FlagValues) (RuntimeSummary, error)
-	Serve   func(ctx context.Context, flags FlagValues) error
-	Probe   func(ctx context.Context, flags FlagValues) (ProbeOutput, error)
+	Inspect          func(flags FlagValues) (RuntimeSummary, error)
+	Serve            func(ctx context.Context, flags FlagValues) error
+	Probe            func(ctx context.Context, flags FlagValues) (ProbeOutput, error)
+	ServiceInstall   func(ctx context.Context, opts ServiceInstallOptions) (ServiceInstallResult, error)
+	ServiceUninstall func(ctx context.Context, opts ServiceActionOptions) (ServiceActionResult, error)
+	ServiceRestart   func(ctx context.Context, opts ServiceActionOptions) (ServiceActionResult, error)
+	ServiceStatus    func(ctx context.Context, opts ServiceActionOptions) (ServiceStatusResult, error)
 }
 
 // Execute parses args and runs the selected subcommand.
 func Execute(args []string, stdout, stderr io.Writer, hooks Hooks) int {
 	sub := "serve"
 	rest := args
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		sub = args[0]
-		rest = args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "-h", "--help", "help", "-v", "--version", "version":
+			sub = args[0]
+			rest = args[1:]
+		default:
+			if !strings.HasPrefix(args[0], "-") {
+				sub = args[0]
+				rest = args[1:]
+			}
+		}
 	}
 
 	switch sub {
@@ -102,6 +160,10 @@ func Execute(args []string, stdout, stderr io.Writer, hooks Hooks) int {
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return 0
+	case "init":
+		return runInit(rest, stdout, stderr)
+	case "service":
+		return runService(rest, stdout, stderr, hooks)
 	case "serve", "check", "zed-config":
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n", sub)
@@ -312,18 +374,19 @@ func printUsage(w io.Writer) {
 
 Usage:
   llm2zeta [serve] [flags]        Start the HTTP bridge server (default)
+  llm2zeta init [flags]           Generate a protocol-specific YAML config file
   llm2zeta check [flags]          Validate configuration (--probe tests live upstream)
   llm2zeta zed-config [flags]     Print ready-to-paste Zed settings.json snippet
+  llm2zeta service <action>       Manage macOS LaunchAgent / Linux systemd user service
   llm2zeta version                Print version and commit SHA
 
-Quick start:
-  llm2zeta serve \
-    --listen 127.0.0.1:8787 \
-    --protocol messages \
-    --upstream-url https://api.anthropic.com/v1/messages \
-    --model claude-haiku-4-5
+Quick start (by protocol: messages | responses | chat_completions | completions):
+  llm2zeta init --protocol messages --upstream-url https://api.example.com/v1/messages --model your-model
+  llm2zeta check --probe
+  llm2zeta service install
+  llm2zeta zed-config
 
-Run 'llm2zeta serve --help' for all flags and environment variables.`)
+Run 'llm2zeta <command> --help' for command flags and options.`)
 }
 
 func printSummary(w io.Writer, s RuntimeSummary) {
