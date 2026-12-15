@@ -14,7 +14,7 @@ Before changing behavior or wire contracts, read:
 `llm2zeta` follows the inward dependency rule:
 
 ```text
-cmd/llm2zeta/main.go ──► internal/adapter/{http,cli} ──► internal/app ──► internal/domain ◄── internal/infra/{upstream,config,observability}
+cmd/llm2zeta/main.go ──► internal/adapter/{http,cli} ──► internal/app ──► internal/domain ◄── internal/infra/{upstream,config,observability,service}
 ```
 
 | Layer | Responsibility | Allowed Imports |

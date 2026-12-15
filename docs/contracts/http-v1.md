@@ -14,7 +14,7 @@ Compatible with Zed Editor's native `edit_predictions.provider = "open_ai_compat
 **Request JSON (`RawCompletionRequest`)**:
 ```json
 {
-  "model": "deepseek-v4.1-flash",
+  "model": "your-model",
   "prompt": "### Instruction:\n...\n\n### User Edits:\n\n...\n\n### User Excerpt:\n\n```main.go\n<|editable_region_start|>\n...<|user_cursor_is_here|>...\n<|editable_region_end|>\n```\n\n### Response:\n",
   "max_tokens": 256,
   "temperature": 0.0,
@@ -22,6 +22,7 @@ Compatible with Zed Editor's native `edit_predictions.provider = "open_ai_compat
 }
 ```
 - `prompt` is required (non-empty, bounded by `MAX_BODY_BYTES`, default 2 MiB).
+- `stream: true` is rejected with `400 invalid_request` (Zed's `/v1/completions` edit predictions use non-streaming responses).
 - `model` is optional: when the server has a configured default `MODEL` and `FORCE_MODEL` is enabled (default `true`), the configured upstream model is used so Zed's `model` field can be an arbitrary display name (or `zeta` for `prompt_format: "infer"`).
 
 **Response JSON (`RawCompletionResponse`, HTTP 200)**:
@@ -30,7 +31,7 @@ Compatible with Zed Editor's native `edit_predictions.provider = "open_ai_compat
   "id": "cmpl-...",
   "object": "text_completion",
   "created": 1765619000,
-  "model": "deepseek-v4.1-flash",
+  "model": "your-model",
   "choices": [
     {
       "text": "<|editable_region_start|>\n...\n<|editable_region_end|>",
