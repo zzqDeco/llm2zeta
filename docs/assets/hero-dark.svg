@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="220" viewBox="0 0 880 220" fill="none" role="img" aria-label="llm2zeta - Zed Edit Predictions to Modern LLM Wire Protocols">
+  <defs>
+    <linearGradient id="bg-dark" x1="0" y1="0" x2="880" y2="220" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D1117"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#0B1320"/>
+    </linearGradient>
+    <radialGradient id="glow-dark" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(612 111) rotate(90) scale(130 220)">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.16"/>
+      <stop offset="60%" stop-color="#14B8A6" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#0D1117" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <pattern id="dots-dark" x="0" y="0" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="0.85" fill="#94A3B8" fill-opacity="0.14"/>
+    </pattern>
+  </defs>
+
+  <!-- Card frame -->
+  <rect x="1" y="1" width="878" height="218" rx="16" fill="url(#bg-dark)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="1" y="1" width="878" height="218" rx="16" fill="url(#dots-dark)"/>
+  <rect x="1" y="1" width="878" height="218" rx="16" fill="url(#glow-dark)"/>
+
+  <!-- Left brand block -->
+  <g>
+    <!-- Emblem -->
+    <rect x="44" y="46" width="44" height="44" rx="11" fill="#111C2E" stroke="url(#accent-dark)" stroke-width="1.5"/>
+    <path d="M58 59 H74 L60 75 H74" stroke="url(#accent-dark)" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="74" cy="75" r="2.2" fill="#2DD4BF"/>
+
+    <!-- Wordmark -->
+    <text x="102" y="81" fill="#F8FAFC" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="38" font-weight="700" letter-spacing="-1">llm2zeta</text>
+
+    <!-- Subtitle -->
+    <text x="44" y="121" fill="#94A3B8" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="500">Zed Edit Predictions  ·  Wire Protocol Bridge</text>
+
+    <!-- Subtle trait pills -->
+    <rect x="44" y="144" width="82" height="25" rx="6" fill="#162032" stroke="#243249" stroke-width="1"/>
+    <text x="85" y="160.5" text-anchor="middle" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">net/http</text>
+
+    <rect x="134" y="144" width="76" height="25" rx="6" fill="#162032" stroke="#243249" stroke-width="1"/>
+    <text x="172" y="160.5" text-anchor="middle" fill="#CBD5E1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">Zeta1</text>
+
+    <rect x="218" y="144" width="114" height="25" rx="6" fill="#162032" stroke="#243249" stroke-width="1"/>
+    <text x="275" y="160.5" text-anchor="middle" fill="#5EEAD4" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">~1ms overhead</text>
+  </g>
+
+  <!-- Vertical separator -->
+  <line x1="382" y1="34" x2="382" y2="186" stroke="#1E293B" stroke-width="1"/>
+
+  <!-- Right protocol bridge diagram -->
+  <g>
+    <!-- Inbound node -->
+    <text x="480" y="83" text-anchor="middle" fill="#64748B" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="600" letter-spacing="1.1">ZED INBOUND</text>
+    <rect x="408" y="93" width="144" height="36" rx="8" fill="#131D2E" stroke="#334155" stroke-width="1.25"/>
+    <text x="480" y="115" text-anchor="middle" fill="#E2E8F0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">/v1/completions</text>
+
+    <!-- Connector inbound -> hub -->
+    <line x1="552" y1="111" x2="586" y2="111" stroke="#38BDF8" stroke-width="1.75"/>
+    <circle cx="552" cy="111" r="2.5" fill="#38BDF8"/>
+
+    <!-- Center bridge hub -->
+    <circle cx="604" cy="111" r="18" fill="#0F2031" stroke="url(#accent-dark)" stroke-width="1.75"/>
+    <path d="M598 104 H610 L599 117 H610" stroke="#5EEAD4" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Fan-out curves -->
+    <path d="M622 111 C646 111, 642 50, 668 50" stroke="url(#accent-dark)" stroke-width="1.5" stroke-opacity="0.9"/>
+    <path d="M622 111 C646 111, 642 90, 668 90" stroke="url(#accent-dark)" stroke-width="1.5" stroke-opacity="0.9"/>
+    <path d="M622 111 C646 111, 642 130, 668 130" stroke="url(#accent-dark)" stroke-width="1.5" stroke-opacity="0.9"/>
+    <path d="M622 111 C646 111, 642 170, 668 170" stroke="url(#accent-dark)" stroke-width="1.5" stroke-opacity="0.9"/>
+
+    <!-- Upstream protocol pills -->
+    <rect x="668" y="36" width="174" height="28" rx="7" fill="#131D2E" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="668" cy="50" r="2.5" fill="#2DD4BF"/>
+    <text x="755" y="54" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">/v1/messages</text>
+
+    <rect x="668" y="76" width="174" height="28" rx="7" fill="#131D2E" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="668" cy="90" r="2.5" fill="#2DD4BF"/>
+    <text x="755" y="94" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">/v1/responses</text>
+
+    <rect x="668" y="116" width="174" height="28" rx="7" fill="#131D2E" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="668" cy="130" r="2.5" fill="#2DD4BF"/>
+    <text x="755" y="134" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">/v1/chat/completions</text>
+
+    <rect x="668" y="156" width="174" height="28" rx="7" fill="#131D2E" stroke="#1E3A5F" stroke-width="1.2"/>
+    <circle cx="668" cy="170" r="2.5" fill="#2DD4BF"/>
+    <text x="755" y="174" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5">/v1/completions</text>
+  </g>
+</svg>
