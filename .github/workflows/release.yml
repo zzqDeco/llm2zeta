@@ -135,3 +135,47 @@ jobs:
           [[ "$branch_sha" == "$SHA" ]] || { echo 'Release archive moved during build.' >&2; exit 1; }
           gh api --method POST "repos/$GH_REPO/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$SHA" >/dev/null
           gh release create "$VERSION" dist/* --verify-tag --title "$VERSION" --generate-notes
+
+  homebrew:
+    needs: [validate, publish]
+    if: github.repository == 'zzqDeco/llm2zeta'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Verify Homebrew Tap deploy key secret
+        env:
+          HAS_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}
+        run: |
+          [[ "$HAS_KEY" == "true" ]] || { echo 'Missing HOMEBREW_TAP_DEPLOY_KEY secret.' >&2; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: llm2zeta
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: zzqDeco/homebrew-tap
+          ref: main
+          path: homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+      - name: Update Formula/llm2zeta.rb and push to zzqDeco/homebrew-tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          gh release download "$VERSION" --repo "$GH_REPO" -p release-manifest.json -O /tmp/release-manifest.json
+          python3 llm2zeta/ops/homebrew_formula.py \
+            --manifest /tmp/release-manifest.json \
+            --output homebrew-tap/Formula/llm2zeta.rb
+          cd homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/llm2zeta.rb
+          if git diff --cached --quiet; then
+            echo "Formula/llm2zeta.rb is already up to date for $VERSION"
+            exit 0
+          fi
+          git commit -m "llm2zeta $VERSION"
+          git push origin main
