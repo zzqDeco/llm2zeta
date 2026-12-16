@@ -11,6 +11,7 @@
   3. Builds and publishes a multi-arch (`linux/amd64`, `linux/arm64`) digest-pinned container image to GHCR.
   4. Cross-compiles static CLI binaries (`darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`) with `SHA256SUMS`.
   5. Generates and verifies `release-manifest.json` via `ops/manifest.py`, then creates the permanent `vMAJOR.MINOR.PATCH` Git tag and GitHub Release.
+  6. Generates `Formula/llm2zeta.rb` from `release-manifest.json` via `ops/homebrew_formula.py` and pushes it to `zzqDeco/homebrew-tap` using the tap-scoped `HOMEBREW_TAP_DEPLOY_KEY` secret.
 - Published `release/v*` branches and `v*` tags are permanent archives and are never rewritten or deleted.
 
 ## Application Log Lookup

@@ -168,7 +168,8 @@ log_level: info
 
 | Method | Command |
 | :--- | :--- |
-| **Prebuilt binary** *(recommended)* | Download `darwin`/`linux` (`arm64`/`amd64`) + `SHA256SUMS` from [GitHub Releases](https://github.com/zzqDeco/llm2zeta/releases) |
+| **Homebrew** *(recommended)* | `brew install zzqDeco/tap/llm2zeta` |
+| **Prebuilt binary** | Download `darwin`/`linux` (`arm64`/`amd64`) + `SHA256SUMS` from [GitHub Releases](https://github.com/zzqDeco/llm2zeta/releases) |
 | **Go toolchain** | `go install github.com/zzqDeco/llm2zeta/cmd/llm2zeta@latest` |
 | **Container image** | `docker pull ghcr.io/zzqdeco/llm2zeta:latest` *(multi-arch `amd64`/`arm64`)* |
 | **Build from source** | `make build` *(outputs `./bin/llm2zeta`)* |
