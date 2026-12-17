@@ -13,11 +13,15 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
-	DefaultDarwinLabel = "com.llm2zeta.agent"
-	DefaultLinuxUnit   = "llm2zeta"
+	DefaultDarwinLabel          = "com.llm2zeta.agent"
+	DefaultLinuxUnit            = "llm2zeta"
+	defaultDarwinPollInterval   = 200 * time.Millisecond
+	defaultDarwinUnloadTimeout  = 10 * time.Second
+	defaultDarwinBootstrapTries = 4
 )
 
 var validServiceNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -73,19 +77,23 @@ type CommandRunner func(ctx context.Context, name string, args ...string) (strin
 
 // Manager installs and controls per-user background services on macOS and Linux.
 type Manager struct {
-	goos      string
-	lookupEnv func(string) (string, bool)
-	getuid    func() int
-	run       CommandRunner
+	goos          string
+	lookupEnv     func(string) (string, bool)
+	getuid        func() int
+	run           CommandRunner
+	pollInterval  time.Duration
+	unloadTimeout time.Duration
 }
 
 // NewManager creates a Manager bound to the current host OS.
 func NewManager() *Manager {
 	return &Manager{
-		goos:      runtime.GOOS,
-		lookupEnv: os.LookupEnv,
-		getuid:    os.Getuid,
-		run:       defaultCommandRunner,
+		goos:          runtime.GOOS,
+		lookupEnv:     os.LookupEnv,
+		getuid:        os.Getuid,
+		run:           defaultCommandRunner,
+		pollInterval:  defaultDarwinPollInterval,
+		unloadTimeout: defaultDarwinUnloadTimeout,
 	}
 }
 
@@ -359,15 +367,86 @@ func (m *Manager) installDarwin(ctx context.Context, home, label, binPath, cfgPa
 
 	domain := m.darwinDomain()
 	target := m.darwinTarget(label)
-	_, _ = m.run(ctx, "launchctl", "bootout", target)
+	if _, err := m.run(ctx, "launchctl", "bootout", target); err == nil {
+		// launchctl bootout tears down draining LaunchAgents asynchronously;
+		// wait until the previous service disappears before bootstrapping.
+		if err := m.waitForDarwinUnload(ctx, label, target); err != nil {
+			return InstallResult{}, err
+		}
+	}
 	_, _ = m.run(ctx, "launchctl", "enable", target)
-	if out, err := m.run(ctx, "launchctl", "bootstrap", domain, unitPath); err != nil {
-		return InstallResult{}, formatCmdErr("launchctl bootstrap", out, err)
+	if err := m.bootstrapDarwin(ctx, domain, unitPath); err != nil {
+		return InstallResult{}, err
 	}
 	if out, err := m.run(ctx, "launchctl", "kickstart", "-k", target); err != nil {
 		return InstallResult{}, formatCmdErr("launchctl kickstart", out, err)
 	}
 	return res, nil
+}
+
+func (m *Manager) darwinPollInterval() time.Duration {
+	if m.pollInterval > 0 {
+		return m.pollInterval
+	}
+	return defaultDarwinPollInterval
+}
+
+func (m *Manager) darwinUnloadTimeout() time.Duration {
+	if m.unloadTimeout > 0 {
+		return m.unloadTimeout
+	}
+	return defaultDarwinUnloadTimeout
+}
+
+func (m *Manager) waitForDarwinUnload(ctx context.Context, label, target string) error {
+	deadline := time.NewTimer(m.darwinUnloadTimeout())
+	defer deadline.Stop()
+
+	interval := m.darwinPollInterval()
+	for {
+		if _, err := m.run(ctx, "launchctl", "print", target); err != nil {
+			return nil
+		}
+		wait := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return fmt.Errorf("waiting for existing LaunchAgent %q to unload: %w", label, ctx.Err())
+		case <-deadline.C:
+			wait.Stop()
+			return fmt.Errorf("timed out waiting for existing LaunchAgent %q to unload", label)
+		case <-wait.C:
+		}
+	}
+}
+
+func (m *Manager) bootstrapDarwin(ctx context.Context, domain, unitPath string) error {
+	interval := m.darwinPollInterval()
+	for attempt := 0; attempt < defaultDarwinBootstrapTries; attempt++ {
+		out, err := m.run(ctx, "launchctl", "bootstrap", domain, unitPath)
+		if err == nil {
+			return nil
+		}
+		if attempt == defaultDarwinBootstrapTries-1 || !isTransientBootstrapErr(out, err) {
+			return formatCmdErr("launchctl bootstrap", out, err)
+		}
+		wait := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			wait.Stop()
+			return formatCmdErr("launchctl bootstrap", out, ctx.Err())
+		case <-wait.C:
+		}
+	}
+	return nil
+}
+
+func isTransientBootstrapErr(output string, err error) bool {
+	if err == nil {
+		return false
+	}
+	combined := strings.ToLower(output + " " + err.Error())
+	return strings.Contains(combined, "input/output error") || strings.Contains(combined, "exit status 5")
 }
 
 func (m *Manager) installLinux(ctx context.Context, home, name, binPath, cfgPath string, dryRun bool) (InstallResult, error) {
