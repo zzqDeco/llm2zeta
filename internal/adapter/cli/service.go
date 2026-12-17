@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -97,18 +98,19 @@ func runServiceInstall(args []string, stdout, stderr io.Writer, hooks Hooks) int
 
 	resolvedBin := strings.TrimSpace(binaryPath)
 	if resolvedBin == "" {
-		exe, err := os.Executable()
+		arg0 := ""
+		if len(os.Args) > 0 {
+			arg0 = os.Args[0]
+		}
+		exe, err := resolveDefaultBinaryPath(arg0, os.Executable, exec.LookPath)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: resolve current executable path: %v\n", err)
 			return 1
 		}
-		if eval, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = eval
-		}
 		resolvedBin = exe
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	res, err := hooks.ServiceInstall(ctx, ServiceInstallOptions{
@@ -229,6 +231,57 @@ func parseServiceActionFlags(action string, args []string, stderr io.Writer) (Se
 		return ServiceActionOptions{}, 2, false
 	}
 	return ServiceActionOptions{OS: targetOS, Name: name}, 0, true
+}
+
+func resolveDefaultBinaryPath(
+	arg0 string,
+	executable func() (string, error),
+	lookPath func(string) (string, error),
+) (string, error) {
+	exe, err := executable()
+	if err != nil {
+		return "", err
+	}
+	absExe, err := filepath.Abs(exe)
+	if err != nil {
+		return "", err
+	}
+	absExe = filepath.Clean(absExe)
+
+	// Prefer the invoked path (e.g. a stable Homebrew symlink such as
+	// /opt/homebrew/bin/llm2zeta) without calling EvalSymlinks, so package
+	// manager upgrades do not leave the service pointing at an old Cellar path.
+	candidate := strings.TrimSpace(arg0)
+	if candidate != "" {
+		if !strings.ContainsRune(candidate, filepath.Separator) && lookPath != nil {
+			if found, err := lookPath(candidate); err == nil {
+				candidate = found
+			} else {
+				candidate = ""
+			}
+		}
+		if candidate != "" {
+			if absCand, err := filepath.Abs(candidate); err == nil {
+				absCand = filepath.Clean(absCand)
+				if sameExecutableFile(absCand, absExe) {
+					return absCand, nil
+				}
+			}
+		}
+	}
+	return absExe, nil
+}
+
+func sameExecutableFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	infoA, errA := os.Stat(a)
+	infoB, errB := os.Stat(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }
 
 func printServiceUsage(w io.Writer) {

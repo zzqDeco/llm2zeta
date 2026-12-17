@@ -8,11 +8,13 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDarwinInstallStatusRestartUninstall(t *testing.T) {
 	home := t.TempDir()
 	var cmds [][]string
+	loaded := false
 	mgr := &Manager{
 		goos: "darwin",
 		lookupEnv: func(k string) (string, bool) {
@@ -21,12 +23,27 @@ func TestDarwinInstallStatusRestartUninstall(t *testing.T) {
 			}
 			return "", false
 		},
-		getuid: func() int { return 501 },
+		getuid:        func() int { return 501 },
+		pollInterval:  time.Millisecond,
+		unloadTimeout: 50 * time.Millisecond,
 		run: func(ctx context.Context, name string, args ...string) (string, error) {
 			call := append([]string{name}, args...)
 			cmds = append(cmds, call)
-			if name == "launchctl" && len(args) > 0 && args[0] == "print" {
-				return "\tstate = running\n\tpid = 4242\n\tlast exit code = 0\n\t\tstate = active\n\t\tstate = active\n", nil
+			if name == "launchctl" && len(args) > 0 {
+				switch args[0] {
+				case "bootout":
+					if !loaded {
+						return "Boot-out failed: 3: No such process", errors.New("exit status 3")
+					}
+					loaded = false
+				case "bootstrap":
+					loaded = true
+				case "print":
+					if !loaded {
+						return "Could not find service", errors.New("exit status 113")
+					}
+					return "\tstate = running\n\tpid = 4242\n\tlast exit code = 0\n\t\tstate = active\n\t\tstate = active\n", nil
+				}
 			}
 			return "", nil
 		},
@@ -268,5 +285,99 @@ func TestValidationAndEscaping(t *testing.T) {
 	// Reject restart when not installed
 	if _, err := mgr.Restart(context.Background(), ActionOptions{}); err == nil {
 		t.Fatal("expected error restarting uninstalled service")
+	}
+}
+
+func TestDarwinReinstallWaitsForBootoutAndRetriesBootstrap(t *testing.T) {
+	home := t.TempDir()
+	printRemaining := 2
+	bootstrapFailures := 2
+	var printCalls, bootstrapCalls int
+	var cmds []string
+
+	mgr := &Manager{
+		goos:          "darwin",
+		lookupEnv:     func(k string) (string, bool) { return home, k == "HOME" },
+		getuid:        func() int { return 501 },
+		pollInterval:  time.Millisecond,
+		unloadTimeout: 100 * time.Millisecond,
+		run: func(ctx context.Context, name string, args ...string) (string, error) {
+			sub := args[0]
+			cmds = append(cmds, sub)
+			switch sub {
+			case "bootout":
+				return "", nil
+			case "print":
+				printCalls++
+				if printCalls <= printRemaining {
+					return "state = running", nil
+				}
+				return "Could not find service", errors.New("exit status 113")
+			case "bootstrap":
+				bootstrapCalls++
+				if bootstrapCalls <= bootstrapFailures {
+					return "Bootstrap failed: 5: Input/output error", errors.New("exit status 5")
+				}
+				return "", nil
+			default:
+				return "", nil
+			}
+		},
+	}
+
+	_, err := mgr.Install(context.Background(), InstallOptions{
+		BinaryPath: filepath.Join(home, "bin", "llm2zeta"),
+		ConfigPath: filepath.Join(home, "config.yaml"),
+	})
+	if err != nil {
+		t.Fatalf("expected reinstall to succeed after bootout drain and retry, got: %v", err)
+	}
+	if printCalls != 3 {
+		t.Fatalf("expected 3 print polls before unload completed, got %d", printCalls)
+	}
+	if bootstrapCalls != 3 {
+		t.Fatalf("expected 3 bootstrap attempts (2 transient retries + success), got %d", bootstrapCalls)
+	}
+	wantSeq := []string{"bootout", "print", "print", "print", "enable", "bootstrap", "bootstrap", "bootstrap", "kickstart"}
+	if !reflect.DeepEqual(cmds, wantSeq) {
+		t.Fatalf("unexpected launchctl call order:\ngot:  %v\nwant: %v", cmds, wantSeq)
+	}
+
+	// Non-transient bootstrap failure fails immediately without retrying.
+	bootstrapCalls = 0
+	mgr.run = func(ctx context.Context, name string, args ...string) (string, error) {
+		switch args[0] {
+		case "bootout":
+			return "", errors.New("exit status 3")
+		case "bootstrap":
+			bootstrapCalls++
+			return "Bootstrap failed: 125: Domain does not support specified action", errors.New("exit status 125")
+		default:
+			return "", nil
+		}
+	}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		BinaryPath: filepath.Join(home, "bin", "llm2zeta"),
+		ConfigPath: filepath.Join(home, "config.yaml"),
+	}); err == nil {
+		t.Fatal("expected error for non-transient bootstrap failure")
+	}
+	if bootstrapCalls != 1 {
+		t.Fatalf("expected 1 bootstrap attempt for non-transient error, got %d", bootstrapCalls)
+	}
+
+	// Stuck LaunchAgent fails cleanly with timeout error.
+	mgr.unloadTimeout = 10 * time.Millisecond
+	mgr.run = func(ctx context.Context, name string, args ...string) (string, error) {
+		if args[0] == "bootout" || args[0] == "print" {
+			return "state = running", nil
+		}
+		return "", nil
+	}
+	if _, err := mgr.Install(context.Background(), InstallOptions{
+		BinaryPath: filepath.Join(home, "bin", "llm2zeta"),
+		ConfigPath: filepath.Join(home, "config.yaml"),
+	}); err == nil || !strings.Contains(err.Error(), "timed out waiting") {
+		t.Fatalf("expected unload timeout error, got %v", err)
 	}
 }
