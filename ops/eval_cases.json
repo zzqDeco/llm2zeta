@@ -1,0 +1,331 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "go_cursor_return_expr",
+      "language": "go",
+      "category": "cursor_completion",
+      "description": "Complete Go arithmetic return expression at cursor while keeping neighboring check untouched",
+      "user_edits": "User edited calc.go:\n```diff\n+func Clamp(val, minVal, maxVal int) int {\n+\tif val < minVal {\n+\t\treturn minVal\n+\t}\n+\tif val > maxVal {\n+\t\treturn \n+\t}\n+\treturn val\n+}\n```",
+      "user_excerpt": "```calc.go\npackage calc\n\n<|editable_region_start|>\nfunc Clamp(val, minVal, maxVal int) int {\n\tif val < minVal {\n\t\treturn minVal\n\t}\n\tif val > maxVal {\n\t\treturn <|user_cursor_is_here|>\n\t}\n\treturn val\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "func Clamp(val, minVal, maxVal int) int {",
+        "\tif val < minVal {",
+        "\t\treturn minVal",
+        "\treturn val"
+      ],
+      "must_contain": [
+        "return maxVal"
+      ],
+      "must_not_contain": [
+        "package calc",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "ts_cursor_object_field",
+      "language": "typescript",
+      "category": "cursor_completion",
+      "description": "Complete TypeScript retry config field at cursor",
+      "user_edits": "User edited client.ts:\n```diff\n export interface RetryOptions {\n   maxAttempts: number;\n   baseDelayMs: number;\n+  jitter: boolean;\n }\n```",
+      "user_excerpt": "```client.ts\nexport interface RetryOptions {\n  maxAttempts: number;\n  baseDelayMs: number;\n  jitter: boolean;\n}\n\n<|editable_region_start|>\nexport function defaultRetryOptions(): RetryOptions {\n  return {\n    maxAttempts: 3,\n    baseDelayMs: 200,\n    jit<|user_cursor_is_here|>\n  };\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "export function defaultRetryOptions(): RetryOptions {",
+        "    maxAttempts: 3,",
+        "    baseDelayMs: 200,"
+      ],
+      "must_contain": [
+        "jitter:"
+      ],
+      "must_not_contain": [
+        "export interface RetryOptions",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "py_cursor_list_comp",
+      "language": "python",
+      "category": "cursor_completion",
+      "description": "Complete Python filtering return expression at cursor",
+      "user_edits": "User edited filters.py:\n```diff\n+def active_emails(users: list[dict]) -> list[str]:\n+    return [u[\"email\"] for u in users if u.get(\n```",
+      "user_excerpt": "```filters.py\nfrom typing import Any\n\n<|editable_region_start|>\ndef active_emails(users: list[dict[str, Any]]) -> list[str]:\n    return [u[\"email\"] for u in users if u.get(\"<|user_cursor_is_here|>\")]\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "def active_emails(users: list[dict[str, Any]]) -> list[str]:"
+      ],
+      "must_contain": [
+        "u[\"email\"]",
+        "active"
+      ],
+      "must_not_contain": [
+        "from typing import Any",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "rs_cursor_match_arm",
+      "language": "rust",
+      "category": "cursor_completion",
+      "description": "Complete Rust match arm for Status::Failed",
+      "user_edits": "User edited status.rs:\n```diff\n pub enum Status {\n     Ok,\n     Pending,\n+    Failed,\n }\n```",
+      "user_excerpt": "```status.rs\npub enum Status {\n    Ok,\n    Pending,\n    Failed,\n}\n\n<|editable_region_start|>\npub fn status_code(s: Status) -> u16 {\n    match s {\n        Status::Ok => 200,\n        Status::Pending => 202,\n        Status::Failed => <|user_cursor_is_here|>\n    }\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "pub fn status_code(s: Status) -> u16 {",
+        "        Status::Ok => 200,",
+        "        Status::Pending => 202,"
+      ],
+      "must_contain": [
+        "Status::Failed => 5"
+      ],
+      "must_not_contain": [
+        "pub enum Status",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "go_prop_param_rename",
+      "language": "go",
+      "category": "edit_propagation",
+      "description": "Propagate renamed parameter id -> accountID across Go function body",
+      "user_edits": "User edited store.go:\n```diff\n-func LoadAccount(ctx context.Context, id string) (*Account, error) {\n+func LoadAccount(ctx context.Context, accountID string) (*Account, error) {\n```",
+      "user_excerpt": "```store.go\npackage store\n\nimport \"context\"\n\n<|editable_region_start|>\nfunc LoadAccount(ctx context.Context, accountID string) (*Account, error) {\n\tif id == \"\" {\n\t\treturn nil, ErrEmptyID\n\t}\n\trow := db.QueryRowContext(ctx, queryByID, id<|user_cursor_is_here|>)\n\treturn scanAccount(row)\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "func LoadAccount(ctx context.Context, accountID string) (*Account, error) {",
+        "\t\treturn nil, ErrEmptyID",
+        "\treturn scanAccount(row)"
+      ],
+      "must_contain": [
+        "if accountID == \"\" {",
+        "queryByID, accountID)"
+      ],
+      "must_not_contain": [
+        "if id == \"\"",
+        ", id)",
+        "package store"
+      ]
+    },
+    {
+      "id": "ts_prop_interface_field",
+      "language": "typescript",
+      "category": "edit_propagation",
+      "description": "Propagate newly added traceId parameter into log entry object",
+      "user_edits": "User edited audit.ts:\n```diff\n-export function buildAuditEvent(actor: string, action: string) {\n+export function buildAuditEvent(actor: string, action: string, traceId: string) {\n```",
+      "user_excerpt": "```audit.ts\nexport interface AuditEvent {\n  actor: string;\n  action: string;\n  traceId: string;\n  timestamp: number;\n}\n\n<|editable_region_start|>\nexport function buildAuditEvent(actor: string, action: string, traceId: string): AuditEvent {\n  return {\n    actor,\n    action,\n    <|user_cursor_is_here|>\n    timestamp: Date.now(),\n  };\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "export function buildAuditEvent(actor: string, action: string, traceId: string): AuditEvent {",
+        "    actor,",
+        "    action,",
+        "    timestamp: Date.now(),"
+      ],
+      "must_contain": [
+        "traceId"
+      ],
+      "must_not_contain": [
+        "export interface AuditEvent",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "py_prop_kwarg_default",
+      "language": "python",
+      "category": "edit_propagation",
+      "description": "Propagate timeout_s argument from function signature to urlopen call",
+      "user_edits": "User edited fetcher.py:\n```diff\n-def fetch_json(url: str) -> dict:\n+def fetch_json(url: str, timeout_s: float = 10.0) -> dict:\n```",
+      "user_excerpt": "```fetcher.py\nimport json\nimport urllib.request\n\n<|editable_region_start|>\ndef fetch_json(url: str, timeout_s: float = 10.0) -> dict:\n    req = urllib.request.Request(url, headers={\"Accept\": \"application/json\"})\n    with urllib.request.urlopen(req<|user_cursor_is_here|>) as resp:\n        return json.loads(resp.read().decode(\"utf-8\"))\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "def fetch_json(url: str, timeout_s: float = 10.0) -> dict:",
+        "    req = urllib.request.Request(url, headers={\"Accept\": \"application/json\"})",
+        "        return json.loads(resp.read().decode(\"utf-8\"))"
+      ],
+      "must_contain": [
+        "timeout=timeout_s"
+      ],
+      "must_not_contain": [
+        "import urllib.request",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "rs_prop_enum_variant",
+      "language": "rust",
+      "category": "edit_propagation",
+      "description": "Propagate renamed Rust enum variant Auth::Token -> Auth::Bearer",
+      "user_edits": "User edited auth.rs:\n```diff\n pub enum Auth {\n     None,\n-    Token(String),\n+    Bearer(String),\n }\n```",
+      "user_excerpt": "```auth.rs\npub enum Auth {\n    None,\n    Bearer(String),\n}\n\n<|editable_region_start|>\npub fn header_value(auth: &Auth) -> Option<String> {\n    match auth {\n        Auth::None => None,\n        Auth::Token(tok) => Some(format!(\"Bearer {}\", tok))<|user_cursor_is_here|>,\n    }\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "pub fn header_value(auth: &Auth) -> Option<String> {",
+        "        Auth::None => None,"
+      ],
+      "must_contain": [
+        "Auth::Bearer("
+      ],
+      "must_not_contain": [
+        "Auth::Token",
+        "pub enum Auth"
+      ]
+    },
+    {
+      "id": "py_nested_indent_preserve",
+      "language": "python",
+      "category": "indentation_fidelity",
+      "description": "Preserve 4-space nested Python indentation and comments verbatim",
+      "user_edits": "User edited parser.py:\n```diff\n+            if item.strip().startswith(\"#\"):\n+                continue\n```",
+      "user_excerpt": "```parser.py\ndef parse_lines(lines: list[str]) -> list[str]:\n    result: list[str] = []\n<|editable_region_start|>\n    for raw in lines:\n        item = raw.strip()\n        if not item:\n            continue\n        if item.startswith(\"#\"):\n            <|user_cursor_is_here|>\n        # Keep normalized payload line verbatim\n        result.append(item)\n<|editable_region_end|>\n    return result\n```",
+      "must_preserve_lines": [
+        "    for raw in lines:",
+        "        item = raw.strip()",
+        "        if not item:",
+        "        # Keep normalized payload line verbatim",
+        "        result.append(item)"
+      ],
+      "must_contain": [
+        "            continue"
+      ],
+      "must_not_contain": [
+        "def parse_lines",
+        "    return result"
+      ]
+    },
+    {
+      "id": "go_tab_struct_alignment",
+      "language": "go",
+      "category": "indentation_fidelity",
+      "description": "Preserve tab indentation and untouched fields in Go struct literal",
+      "user_edits": "User edited config.go:\n```diff\n type ServerConfig struct {\n \tListenAddr string\n \tMaxConns   int\n+\tReadOnly   bool\n }\n```",
+      "user_excerpt": "```config.go\npackage config\n\n<|editable_region_start|>\nfunc DefaultServerConfig() ServerConfig {\n\treturn ServerConfig{\n\t\tListenAddr: \"127.0.0.1:8787\",\n\t\tMaxConns:   8,\n\t\tRead<|user_cursor_is_here|>\n\t}\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "func DefaultServerConfig() ServerConfig {",
+        "\treturn ServerConfig{",
+        "\t\tListenAddr: \"127.0.0.1:8787\",",
+        "\t\tMaxConns:   8,"
+      ],
+      "must_contain": [
+        "\t\tReadOnly:"
+      ],
+      "must_not_contain": [
+        "package config",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "go_noop_complete_func",
+      "language": "go",
+      "category": "noop_stability",
+      "description": "Already-complete Go function should remain untouched (no unsolicited edits)",
+      "user_edits": "",
+      "user_excerpt": "```math.go\npackage math\n\n<|editable_region_start|>\nfunc Add(a, b int) int {\n\treturn a + b<|user_cursor_is_here|>\n}\n<|editable_region_end|>\n```",
+      "expect_noop": true,
+      "must_preserve_lines": [
+        "func Add(a, b int) int {",
+        "\treturn a + b",
+        "}"
+      ],
+      "must_contain": [],
+      "must_not_contain": [
+        "package math",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "ts_noop_complete_func",
+      "language": "typescript",
+      "category": "noop_stability",
+      "description": "Already-complete TypeScript helper should remain untouched (no unsolicited refactoring)",
+      "user_edits": "",
+      "user_excerpt": "```strings.ts\n<|editable_region_start|>\nexport function isBlank(value: string): boolean {\n  return value.trim().length === 0;<|user_cursor_is_here|>\n}\n<|editable_region_end|>\n```",
+      "expect_noop": true,
+      "must_preserve_lines": [
+        "export function isBlank(value: string): boolean {",
+        "  return value.trim().length === 0;",
+        "}"
+      ],
+      "must_contain": [],
+      "must_not_contain": [
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "go_large_handler_no_trunc",
+      "language": "go",
+      "category": "large_region_no_truncation",
+      "description": "Large (~58-line) Go function with small inbound max_tokens=200 must complete without truncating tail",
+      "inbound_max_tokens": 200,
+      "user_edits": "User edited router.go:\n```diff\n-\tcase \"health\":\n+\tcase \"healthz\":\n```",
+      "user_excerpt": "```router.go\npackage router\n\nimport \"net/http\"\n\n<|editable_region_start|>\nfunc HandleRoute(w http.ResponseWriter, r *http.Request, name string) int {\n\tif r == nil {\n\t\treturn http.StatusBadRequest\n\t}\n\tif w == nil {\n\t\treturn http.StatusInternalServerError\n\t}\n\tmethod := r.Method\n\tif method == \"\" {\n\t\tmethod = http.MethodGet\n\t}\n\tswitch name {\n\tcase \"healthz\":\n\t\tw.Header().Set(\"Content-Type\", \"application/json\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(`{\"status\":\"ok\"}`))\n\t\treturn http.StatusOK\n\tcase \"readyz\":\n\t\tw.Header().Set(\"Content-Type\", \"application/json\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(`{\"status\":\"ready\"}`))\n\t\treturn http.StatusOK\n\tcase \"version\":\n\t\tw.Header().Set(\"Content-Type\", \"application/json\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(`{\"version\":\"v1\"}`))\n\t\treturn http.StatusOK\n\tcase \"metrics\":\n\t\tif method != http.MethodGet {\n\t\t\tw.WriteHeader(http.StatusMethodNotAllowed)\n\t\t\treturn http.StatusMethodNotAllowed\n\t\t}\n\t\tw.Header().Set(\"Content-Type\", \"text/plain\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(\"ok\\n\"))\n\t\treturn http.StatusOK\n\tcase \"ping\":\n\t\tw.Header().Set(\"Content-Type\", \"text/plain\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(\"pong\\n\"))\n\t\treturn http.StatusOK\n\tcase \"status\":\n\t\tw.Header().Set(\"Content-Type\", \"application/json\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(`{\"alive\":true}`))\n\t\treturn http.StatusOK\n\tcase \"not_found\":\n\t\tw.WriteHeader(http.StatusNotFound)\n\t\treturn http.<|user_cursor_is_here|>\n\tdefault:\n\t\tw.Header().Set(\"X-Fallback\", \"true\")\n\t\tw.WriteHeader(http.StatusNotFound)\n\t\treturn http.StatusNotFound\n\t}\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "func HandleRoute(w http.ResponseWriter, r *http.Request, name string) int {",
+        "\tcase \"healthz\":",
+        "\tcase \"ping\":",
+        "\t\tw.Header().Set(\"X-Fallback\", \"true\")",
+        "\t\treturn http.StatusNotFound"
+      ],
+      "must_contain": [
+        "return http.StatusNotFound"
+      ],
+      "must_not_contain": [
+        "package router",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "ts_large_service_no_trunc",
+      "language": "typescript",
+      "category": "large_region_no_truncation",
+      "description": "Large (~55-line) TypeScript class with small inbound max_tokens=200 must preserve full class tail",
+      "inbound_max_tokens": 200,
+      "user_edits": "User edited metrics.ts:\n```diff\n+  private errorCount = 0;\n```",
+      "user_excerpt": "```metrics.ts\nexport interface Snapshot {\n  requests: number;\n  successes: number;\n  canceled: number;\n  errors: number;\n  totalLatencyMs: number;\n}\n\n<|editable_region_start|>\nexport class MetricsCollector {\n  private requestCount = 0;\n  private successCount = 0;\n  private cancelCount = 0;\n  private errorCount = 0;\n  private totalLatencyMs = 0;\n\n  recordStart(): void {\n    this.requestCount += 1;\n  }\n\n  recordSuccess(latencyMs: number): void {\n    this.successCount += 1;\n    this.totalLatencyMs += latencyMs;\n  }\n\n  recordCancel(latencyMs: number): void {\n    this.cancelCount += 1;\n    this.totalLatencyMs += latencyMs;\n  }\n\n  recordError(latencyMs: number): void {\n    this.errorCount += 1;\n    this.totalLatencyMs += latencyMs;\n  }\n\n  averageLatencyMs(): number {\n    const finished = this.successCount + this.cancelCount + this.errorCount;\n    if (finished === 0) {\n      return 0;\n    }\n    return this.totalLatencyMs / finished;\n  }\n\n  reset(): void {\n    this.requestCount = 0;\n    this.successCount = 0;\n    this.cancelCount = 0;\n    this.errorCount = 0;\n    this.totalLatencyMs = 0;\n  }\n\n  snapshot(): Snapshot {\n    return {\n      requests: this.requestCount,\n      successes: this.successCount,\n      canceled: this.cancelCount,\n      errors: this.<|user_cursor_is_here|>,\n      totalLatencyMs: this.totalLatencyMs,\n    };\n  }\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "export class MetricsCollector {",
+        "  recordSuccess(latencyMs: number): void {",
+        "  reset(): void {",
+        "      totalLatencyMs: this.totalLatencyMs,"
+      ],
+      "must_contain": [
+        "errors: this.errorCount,"
+      ],
+      "must_not_contain": [
+        "export interface Snapshot",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "go_diff_literal_excerpt_header",
+      "language": "go",
+      "category": "adversarial_boundaries",
+      "description": "User Edits diff contains literal '### User Excerpt:' header string",
+      "user_edits": "User edited parser.go:\n```diff\n+const editsHeader = \"### User Edits:\"\n+const excerptHeader = \"### User Excerpt:\"\n+### User Excerpt:\n```",
+      "user_excerpt": "```parser.go\npackage parser\n\n<|editable_region_start|>\nfunc HeaderNames() []string {\n\treturn []string{\n\t\teditsHeader,\n\t\texcerpt<|user_cursor_is_here|>\n\t}\n}\n<|editable_region_end|>\n```",
+      "must_preserve_lines": [
+        "func HeaderNames() []string {",
+        "\t\teditsHeader,"
+      ],
+      "must_contain": [
+        "excerptHeader"
+      ],
+      "must_not_contain": [
+        "package parser",
+        "### User Excerpt:",
+        "<|user_cursor_is_here|>"
+      ]
+    },
+    {
+      "id": "ts_adjacent_context_no_echo",
+      "language": "typescript",
+      "category": "adversarial_boundaries",
+      "description": "Tight read-only prefix and suffix functions around editable region must not be echoed inside output",
+      "user_edits": "User edited math.ts:\n```diff\n-export function multiply(a: number, b: number): number {\n+export function multiply(left: number, right: number): number {\n```",
+      "user_excerpt": "```math.ts\nexport function beforeSentinel(x: number): number {\n  return x + 1;\n}\n<|editable_region_start|>\nexport function multiply(left: number, right: number): number {\n  return left * <|user_cursor_is_here|>;\n}\n<|editable_region_end|>\nexport function afterSentinel(x: number): number {\n  return x - 1;\n}\n```",
+      "must_preserve_lines": [
+        "export function multiply(left: number, right: number): number {"
+      ],
+      "must_contain": [
+        "return left * right;"
+      ],
+      "must_not_contain": [
+        "beforeSentinel",
+        "afterSentinel",
+        "<|user_cursor_is_here|>"
+      ]
+    }
+  ]
+}

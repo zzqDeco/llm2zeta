@@ -23,6 +23,7 @@ check-arch:
 check-ops:
 	python3 ops/test_manifest.py
 	python3 ops/test_homebrew_formula.py
+	python3 ops/test_eval_zeta1.py
 	bash ops/check-compose.sh
 	bash -n ops/check-architecture.sh ops/check-compose.sh
 

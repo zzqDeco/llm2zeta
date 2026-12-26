@@ -20,16 +20,61 @@ const (
 )
 
 // DefaultZeta1SystemPrompt instructs general-purpose instruction/chat LLMs to
-// follow the Zeta editable-region rewrite contract without extraneous prose or
-// markdown fences.
-const DefaultZeta1SystemPrompt = `You are a code edit prediction engine. Analyze the user's recent edits and rewrite ONLY the code between <|editable_region_start|> and <|editable_region_end|> to predict the next logical edit around <|user_cursor_is_here|>.
+// follow the Zeta editable-region rewrite contract without extraneous prose,
+// markdown fences, unsolicited refactoring, or echoed outer context.
+const DefaultZeta1SystemPrompt = `You are a code edit prediction engine. Analyze the user's recent edits and rewrite ONLY the code inside <|editable_region_start|> and <|editable_region_end|> to predict the next logical edit around <|user_cursor_is_here|>.
 
 Strict rules:
-1. Output ONLY the rewritten editable region wrapped between <|editable_region_start|> and <|editable_region_end|>.
-2. Remove <|user_cursor_is_here|> from your output.
-3. Preserve exact indentation, formatting, and untouched lines inside the editable region.
-4. Do NOT output markdown code fences, explanations, or any code outside the editable region.
-5. If no change is needed, output the original editable region unchanged (with <|user_cursor_is_here|> removed).`
+1. Output ONLY the rewritten editable region wrapped between <|editable_region_start|> and <|editable_region_end|> (no markdown fences, no explanations).
+2. Infer intent from ### User Edits: (e.g., propagate a recent rename, parameter update, or pattern) and complete/edit around <|user_cursor_is_here|>, removing <|user_cursor_is_here|> from your output.
+3. Preserve every untouched line, comment, blank line, and indentation inside the editable region byte-for-byte. Do NOT reformat or refactor unrelated code.
+4. Lines outside <|editable_region_start|> and <|editable_region_end|> in ### User Excerpt: are read-only context. NEVER copy them into your output.
+5. If no change is needed, output the original editable region unchanged with <|user_cursor_is_here|> removed.
+
+Example 1 (propagate edit and complete at cursor, excluding outer context):
+### User Edits:
+` + "```diff" + `
+-func loadUser(id string) error {
++func loadUser(userID string) error {
+` + "```" + `
+### User Excerpt:
+` + "```go" + `
+package store
+<|editable_region_start|>
+func loadUser(userID string) error {
+	if id == "" {
+		return errors.New("empty")
+	}
+	return fetch(<|user_cursor_is_here|>)
+}
+<|editable_region_end|>
+func closeStore() {}
+` + "```" + `
+Output:
+<|editable_region_start|>
+func loadUser(userID string) error {
+	if userID == "" {
+		return errors.New("empty")
+	}
+	return fetch(userID)
+}
+<|editable_region_end|>
+
+Example 2 (already complete, no-op):
+### User Excerpt:
+` + "```go" + `
+<|editable_region_start|>
+func double(n int) int {
+	return n * 2<|user_cursor_is_here|>
+}
+<|editable_region_end|>
+` + "```" + `
+Output:
+<|editable_region_start|>
+func double(n int) int {
+	return n * 2
+}
+<|editable_region_end|>`
 
 // DefaultRawCompletionSystemPrompt is the fallback instruction prompt when an
 // inbound /v1/completions request is not in Zeta1 format (e.g. FIM or Zeta2).
@@ -40,6 +85,8 @@ type Zeta1Parts struct {
 	UserEdits       string
 	UserExcerpt     string
 	EditableRegion  string
+	ExcerptPrefix   string
+	ExcerptSuffix   string
 	ResponsePrefill string
 }
 
@@ -66,9 +113,13 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 	if excerptIdx < 0 {
 		// Fallback: accept raw excerpt directly if it contains Zeta1 editable markers.
 		if strings.Contains(raw, EditableRegionStartMarker) && strings.Contains(raw, EditableRegionEndMarker) {
+			trimmed := strings.TrimSpace(raw)
+			prefix, editable, suffix := extractExcerptSegments(trimmed)
 			return Zeta1Parts{
-				UserExcerpt:    strings.TrimSpace(raw),
-				EditableRegion: extractEditableRegion(raw),
+				UserExcerpt:    trimmed,
+				EditableRegion: editable,
+				ExcerptPrefix:  prefix,
+				ExcerptSuffix:  suffix,
 			}, true
 		}
 		return Zeta1Parts{}, false
@@ -91,7 +142,7 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 	if parts.UserExcerpt == "" {
 		return Zeta1Parts{}, false
 	}
-	parts.EditableRegion = extractEditableRegion(parts.UserExcerpt)
+	parts.ExcerptPrefix, parts.EditableRegion, parts.ExcerptSuffix = extractExcerptSegments(parts.UserExcerpt)
 	return parts, true
 }
 
@@ -163,26 +214,83 @@ func findLastLineHeader(s, marker string) int {
 	return -1
 }
 
-func extractEditableRegion(text string) string {
-	startIdx := strings.Index(text, EditableRegionStartMarker)
+func extractExcerptSegments(excerpt string) (prefix, editableRegion, suffix string) {
+	body := strings.ReplaceAll(excerpt, "\r\n", "\n")
+	body = unwrapExcerptCodeFence(body)
+
+	startIdx := strings.Index(body, EditableRegionStartMarker)
 	if startIdx < 0 {
+		return "", "", ""
+	}
+
+	rawPrefix := body[:startIdx]
+	if sofIdx := strings.Index(rawPrefix, StartOfFileMarker); sofIdx >= 0 {
+		afterSOF := rawPrefix[sofIdx+len(StartOfFileMarker):]
+		afterSOF = strings.TrimPrefix(afterSOF, "\n")
+		rawPrefix = rawPrefix[:sofIdx] + afterSOF
+	}
+	prefix = strings.TrimSuffix(rawPrefix, "\n")
+
+	afterStart := startIdx + len(EditableRegionStartMarker)
+	if afterStart < len(body) && body[afterStart] == '\n' {
+		afterStart++
+	}
+
+	endIdx := strings.Index(body[afterStart:], EditableRegionEndMarker)
+	if endIdx < 0 {
+		return prefix, body[afterStart:], ""
+	}
+
+	editableRegion = strings.TrimSuffix(body[afterStart:afterStart+endIdx], "\n")
+	rawSuffix := body[afterStart+endIdx+len(EditableRegionEndMarker):]
+	rawSuffix = strings.TrimPrefix(rawSuffix, "\n")
+	suffix = strings.TrimSuffix(rawSuffix, "\n")
+	return prefix, editableRegion, suffix
+}
+
+func unwrapExcerptCodeFence(body string) string {
+	trimmed := strings.TrimSpace(body)
+	if !strings.HasPrefix(trimmed, "```") {
+		return body
+	}
+	nl := strings.IndexByte(trimmed, '\n')
+	if nl < 0 {
+		return body
+	}
+	inner := trimmed[nl+1:]
+	if lastNL := strings.LastIndexByte(inner, '\n'); lastNL >= 0 {
+		if strings.TrimSpace(inner[lastNL+1:]) == "```" {
+			return inner[:lastNL]
+		}
+	} else if strings.TrimSpace(inner) == "```" {
 		return ""
 	}
-	afterStart := startIdx + len(EditableRegionStartMarker)
-	if afterStart < len(text) && text[afterStart] == '\r' {
-		afterStart++
+	return inner
+}
+
+// RecommendedZeta1MaxTokens estimates a safe minimum max_tokens budget for
+// rewriting editableRegion in full plus markers and predicted additions.
+func RecommendedZeta1MaxTokens(editableRegion string) int {
+	clean := stripCursorMarkers(strings.ReplaceAll(editableRegion, "\r\n", "\n"))
+	if clean == "" {
+		return 0
 	}
-	if afterStart < len(text) && text[afterStart] == '\n' {
-		afterStart++
+	return len(clean)/3 + 160
+}
+
+// EnsureZeta1StopSequences returns a copy of stops containing
+// EditableRegionEndMarker when space permits under the 4-stop wire limit.
+func EnsureZeta1StopSequences(stops []string) []string {
+	out := append([]string(nil), stops...)
+	for _, s := range out {
+		if s == EditableRegionEndMarker {
+			return out
+		}
 	}
-	endIdx := strings.Index(text[afterStart:], EditableRegionEndMarker)
-	if endIdx < 0 {
-		return text[afterStart:]
+	if len(out) < 4 {
+		out = append(out, EditableRegionEndMarker)
 	}
-	region := text[afterStart : afterStart+endIdx]
-	region = strings.TrimSuffix(region, "\n")
-	region = strings.TrimSuffix(region, "\r")
-	return region
+	return out
 }
 
 // BuildInstructionPrompt converts an inbound /v1/completions prompt into a
@@ -203,7 +311,7 @@ func BuildInstructionPrompt(rawPrompt, customSystemPrompt string) (systemPrompt,
 		}
 		b.WriteString("\n\n### User Excerpt:\n\n")
 		b.WriteString(parsed.UserExcerpt)
-		b.WriteString("\n\nRewrite ONLY the editable region between <|editable_region_start|> and <|editable_region_end|>.")
+		b.WriteString("\n\nRewrite ONLY the lines inside <|editable_region_start|> and <|editable_region_end|>. Do not include read-only context lines outside those markers, markdown fences, or <|user_cursor_is_here|>.")
 		return sys, b.String(), PromptModeZeta1, parsed
 	}
 
