@@ -123,9 +123,30 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 	}
 	defer release()
 
+	var (
+		mode                  domain.PromptMode
+		parts                 domain.Zeta1Parts
+		sysPrompt, userPrompt string
+	)
+	if protocol.UsesInstructionPrompt() {
+		sysPrompt, userPrompt, mode, parts = domain.BuildInstructionPrompt(req.Prompt, s.cfg.SystemPrompt)
+	} else {
+		if parsed, ok := domain.ParseZeta1Prompt(req.Prompt); ok {
+			mode = domain.PromptModeZeta1
+			parts = parsed
+		} else {
+			mode = domain.PromptModeRaw
+		}
+	}
+
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 {
 		maxTokens = s.cfg.DefaultMaxTokens
+	}
+	if mode == domain.PromptModeZeta1 && (protocol.UsesInstructionPrompt() || parts.ResponsePrefill == "") {
+		if floor := domain.RecommendedZeta1MaxTokens(parts.EditableRegion); floor > maxTokens {
+			maxTokens = floor
+		}
 	}
 	if maxTokens > s.cfg.MaxAllowedTokens {
 		maxTokens = s.cfg.MaxAllowedTokens
@@ -136,32 +157,34 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 		v := *s.cfg.DefaultTemperature
 		temp = &v
 	}
+	if temp == nil && mode == domain.PromptModeZeta1 {
+		eff := strings.TrimSpace(s.cfg.ReasoningEffort)
+		if eff == "" || strings.EqualFold(eff, "none") {
+			zero := 0.0
+			temp = &zero
+		}
+	}
+
+	stops := append([]string(nil), req.Stop...)
+	if mode == domain.PromptModeZeta1 {
+		stops = domain.EnsureZeta1StopSequences(stops)
+	}
 
 	upReq := domain.UpstreamRequest{
 		RequestID:       reqID,
 		Model:           model,
 		MaxTokens:       maxTokens,
 		Temperature:     temp,
-		Stop:            append([]string(nil), req.Stop...),
+		Stop:            stops,
 		DisableThinking: s.cfg.DisableThinking,
 		ReasoningEffort: s.cfg.ReasoningEffort,
+		PromptMode:      mode,
 	}
-
-	var mode domain.PromptMode
 	if protocol.UsesInstructionPrompt() {
-		sysPrompt, userPrompt, detectedMode, _ := domain.BuildInstructionPrompt(req.Prompt, s.cfg.SystemPrompt)
-		mode = detectedMode
 		upReq.SystemPrompt = sysPrompt
 		upReq.UserPrompt = userPrompt
-		upReq.PromptMode = mode
 	} else {
-		if _, ok := domain.ParseZeta1Prompt(req.Prompt); ok {
-			mode = domain.PromptModeZeta1
-		} else {
-			mode = domain.PromptModeRaw
-		}
 		upReq.RawPrompt = req.Prompt
-		upReq.PromptMode = mode
 	}
 
 	upResp, callErr := s.upstream.Complete(callCtx, upReq)
@@ -173,7 +196,11 @@ func (s *CompletionService) Complete(ctx context.Context, req domain.CompletionR
 
 	outputText := upResp.Text
 	if protocol.UsesInstructionPrompt() {
-		outputText = domain.CleanCompletionOutput(upResp.Text, mode, mode == domain.PromptModeZeta1)
+		if mode == domain.PromptModeZeta1 {
+			outputText = domain.SanitizeZeta1Output(upResp.Text, parts, upResp.FinishReason, true)
+		} else {
+			outputText = domain.CleanCompletionOutput(upResp.Text, mode, false)
+		}
 	}
 
 	respID := strings.TrimSpace(upResp.ID)

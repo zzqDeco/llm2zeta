@@ -262,3 +262,167 @@ func TestCleanCompletionOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestParseZeta1PromptExtractsPrefixAndSuffix(t *testing.T) {
+	excerpt := "```store.go\n<|start_of_file|>\npackage store\n\nfunc helper() {}\n<|editable_region_start|>\nfunc load(id string) error {\n\treturn fetch(<|user_cursor_is_here|>)\n}\n<|editable_region_end|>\nfunc closeStore() {}\n```"
+	formatted := domain.FormatZeta1Prompt("", excerpt)
+
+	parts, ok := domain.ParseZeta1Prompt(formatted)
+	if !ok {
+		t.Fatal("expected ParseZeta1Prompt to succeed")
+	}
+	wantPrefix := "package store\n\nfunc helper() {}"
+	if parts.ExcerptPrefix != wantPrefix {
+		t.Fatalf("ExcerptPrefix = %q, want %q", parts.ExcerptPrefix, wantPrefix)
+	}
+	wantEditable := "func load(id string) error {\n\treturn fetch(<|user_cursor_is_here|>)\n}"
+	if parts.EditableRegion != wantEditable {
+		t.Fatalf("EditableRegion = %q, want %q", parts.EditableRegion, wantEditable)
+	}
+	wantSuffix := "func closeStore() {}"
+	if parts.ExcerptSuffix != wantSuffix {
+		t.Fatalf("ExcerptSuffix = %q, want %q", parts.ExcerptSuffix, wantSuffix)
+	}
+
+	// Empty prefix and suffix should yield empty strings.
+	minimal := domain.FormatZeta1Prompt("", "```a.go\n<|editable_region_start|>\nx := 1\n<|editable_region_end|>\n```")
+	minParts, ok := domain.ParseZeta1Prompt(minimal)
+	if !ok {
+		t.Fatal("expected minimal ParseZeta1Prompt to succeed")
+	}
+	if minParts.ExcerptPrefix != "" || minParts.ExcerptSuffix != "" {
+		t.Fatalf("expected empty prefix/suffix, got prefix=%q suffix=%q", minParts.ExcerptPrefix, minParts.ExcerptSuffix)
+	}
+}
+
+func TestRecommendedZeta1MaxTokensAndStopSequences(t *testing.T) {
+	if got := domain.RecommendedZeta1MaxTokens(""); got != 0 {
+		t.Fatalf("empty region: got %d, want 0", got)
+	}
+	if got := domain.RecommendedZeta1MaxTokens("<|user_cursor_is_here|>"); got != 0 {
+		t.Fatalf("cursor-only region: got %d, want 0", got)
+	}
+	small := strings.Repeat("a", 150)
+	if got := domain.RecommendedZeta1MaxTokens(small); got != 210 {
+		t.Fatalf("small region: got %d, want 210", got)
+	}
+	large := strings.Repeat("x", 1800)
+	if got := domain.RecommendedZeta1MaxTokens(large); got != 760 {
+		t.Fatalf("large region: got %d, want 760", got)
+	}
+
+	// Stop sequence auto-injection, deduplication, and 4-item wire cap.
+	s1 := domain.EnsureZeta1StopSequences(nil)
+	if len(s1) != 1 || s1[0] != domain.EditableRegionEndMarker {
+		t.Fatalf("nil stops -> %v", s1)
+	}
+	s2 := domain.EnsureZeta1StopSequences([]string{domain.EditableRegionEndMarker, "END"})
+	if len(s2) != 2 {
+		t.Fatalf("existing stop should not be duplicated: %v", s2)
+	}
+	s3 := domain.EnsureZeta1StopSequences([]string{"A", "B", "C", "D"})
+	if len(s3) != 4 {
+		t.Fatalf("4-stop wire cap exceeded: %v", s3)
+	}
+}
+
+func TestSanitizeZeta1OutputGuardrails(t *testing.T) {
+	baseParts := domain.Zeta1Parts{
+		UserExcerpt:    "```store.go\npackage store\nfunc helper() {}\n<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn <|user_cursor_is_here|>\n}\n<|editable_region_end|>\nfunc after() {}\n```",
+		EditableRegion: "func target() {\n\tx := 1\n\treturn <|user_cursor_is_here|>\n}",
+		ExcerptPrefix:  "package store\nfunc helper() {}",
+		ExcerptSuffix:  "func after() {}",
+	}
+	wantOrig := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn \n}\n<|editable_region_end|>"
+
+	t.Run("length truncation without end marker falls back to original region", func(t *testing.T) {
+		raw := "<|editable_region_start|>\nfunc target() {\n\tx := 1"
+		got := domain.SanitizeZeta1Output(raw, baseParts, "length", true)
+		if got != wantOrig {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, wantOrig)
+		}
+	})
+
+	t.Run("length finish WITH explicit end marker preserves completed edit", func(t *testing.T) {
+		raw := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn x\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, baseParts, "length", true)
+		if got != raw {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, raw)
+		}
+	})
+
+	t.Run("stop finish without end marker preserves edit", func(t *testing.T) {
+		raw := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn x\n}\n"
+		want := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn x\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, baseParts, "stop", true)
+		if got != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("unmarked conversational refusal falls back to original region", func(t *testing.T) {
+		raw := "Sorry, I cannot complete this code without more context."
+		got := domain.SanitizeZeta1Output(raw, baseParts, "stop", true)
+		if got != wantOrig {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, wantOrig)
+		}
+	})
+
+	t.Run("unmarked valid raw code is preserved", func(t *testing.T) {
+		raw := "func target() {\n\tx := 1\n\treturn x\n}"
+		want := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn x\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, baseParts, "stop", true)
+		if got != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("echoed prefix and suffix lines are trimmed when anchored", func(t *testing.T) {
+		raw := "<|editable_region_start|>\nfunc helper() {}\nfunc target() {\n\tx := 1\n\treturn x\n}\nfunc after() {}\n<|editable_region_end|>"
+		want := "<|editable_region_start|>\nfunc target() {\n\tx := 1\n\treturn x\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, baseParts, "stop", true)
+		if got != want {
+			t.Fatalf("got:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
+	t.Run("repeated closing brace legitimately inside region is never stripped", func(t *testing.T) {
+		braceParts := domain.Zeta1Parts{
+			UserExcerpt:    "```a.go\nfunc outer() {\n}\n<|editable_region_start|>\n\tif ok {\n\t\treturn 1\n\t}\n}\n<|editable_region_end|>\n}\n```",
+			EditableRegion: "\tif ok {\n\t\treturn 1\n\t}\n}",
+			ExcerptPrefix:  "func outer() {\n}",
+			ExcerptSuffix:  "}",
+		}
+		raw := "<|editable_region_start|>\n\tif ok {\n\t\treturn 2\n\t}\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, braceParts, "stop", true)
+		if got != raw {
+			t.Fatalf("falsely stripped legitimate brace:\ngot:  %q\nwant: %q", got, raw)
+		}
+	})
+
+	t.Run("trailing whitespace jitter normalizes back to original", func(t *testing.T) {
+		cleanParts := domain.Zeta1Parts{
+			UserExcerpt:    "```a.go\n<|editable_region_start|>\nfunc double(n int) int {\n\treturn n * 2<|user_cursor_is_here|>\n}\n<|editable_region_end|>\n```",
+			EditableRegion: "func double(n int) int {\n\treturn n * 2<|user_cursor_is_here|>\n}",
+		}
+		raw := "<|editable_region_start|>\nfunc double(n int) int {   \n\treturn n * 2\t\n}\n<|editable_region_end|>"
+		want := "<|editable_region_start|>\nfunc double(n int) int {\n\treturn n * 2\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, cleanParts, "stop", true)
+		if got != want {
+			t.Fatalf("trailing whitespace jitter not normalized:\ngot:  %q\nwant: %q", got, want)
+		}
+	})
+
+	t.Run("boundary blank-line jitter normalizes back to original", func(t *testing.T) {
+		cleanParts := domain.Zeta1Parts{
+			UserExcerpt:    "```a.go\n<|editable_region_start|>\nfunc double(n int) int {\n\treturn n * 2<|user_cursor_is_here|>\n}\n<|editable_region_end|>\n```",
+			EditableRegion: "func double(n int) int {\n\treturn n * 2<|user_cursor_is_here|>\n}",
+		}
+		raw := "<|editable_region_start|>\n\nfunc double(n int) int {\n\treturn n * 2\n}\n\n<|editable_region_end|>"
+		want := "<|editable_region_start|>\nfunc double(n int) int {\n\treturn n * 2\n}\n<|editable_region_end|>"
+		got := domain.SanitizeZeta1Output(raw, cleanParts, "stop", true)
+		if got != want {
+			t.Fatalf("boundary blank-line jitter not normalized:\ngot:  %q\nwant: %q", got, want)
+		}
+	})
+}

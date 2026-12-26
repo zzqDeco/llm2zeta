@@ -87,3 +87,24 @@ func TestManagedHandlerShutdown(t *testing.T) {
 		t.Fatalf("Shutdown: %v", err)
 	}
 }
+
+func TestPublicZeta1ParseAndSanitize(t *testing.T) {
+	prompt := llm2zeta.FormatZeta1Prompt(
+		"",
+		"```calc.go\npackage calc\n<|editable_region_start|>\nfunc Add(a, b int) int {\n\treturn <|user_cursor_is_here|>\n}\n<|editable_region_end|>\nfunc Sub(a, b int) int { return a - b }\n```",
+	)
+	parts, ok := llm2zeta.ParseZeta1Prompt(prompt)
+	if !ok {
+		t.Fatal("ParseZeta1Prompt failed")
+	}
+	if parts.ExcerptPrefix != "package calc" || parts.ExcerptSuffix != "func Sub(a, b int) int { return a - b }" {
+		t.Fatalf("unexpected prefix/suffix: %+v", parts)
+	}
+
+	raw := "<|editable_region_start|>\npackage calc\nfunc Add(a, b int) int {\n\treturn a + b\n}\nfunc Sub(a, b int) int { return a - b }\n<|editable_region_end|>"
+	got := llm2zeta.SanitizeZeta1Output(raw, parts, "stop", true)
+	want := "<|editable_region_start|>\nfunc Add(a, b int) int {\n\treturn a + b\n}\n<|editable_region_end|>"
+	if got != want {
+		t.Fatalf("SanitizeZeta1Output mismatch:\ngot:  %q\nwant: %q", got, want)
+	}
+}

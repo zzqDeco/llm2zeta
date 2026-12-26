@@ -15,6 +15,8 @@ type Zeta1Parts struct {
 	UserEdits       string
 	UserExcerpt     string
 	EditableRegion  string
+	ExcerptPrefix   string
+	ExcerptSuffix   string
 	ResponsePrefill string
 }
 
@@ -35,6 +37,8 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 		UserEdits:       p.UserEdits,
 		UserExcerpt:     p.UserExcerpt,
 		EditableRegion:  p.EditableRegion,
+		ExcerptPrefix:   p.ExcerptPrefix,
+		ExcerptSuffix:   p.ExcerptSuffix,
 		ResponsePrefill: p.ResponsePrefill,
 	}, true
 }
@@ -43,4 +47,18 @@ func ParseZeta1Prompt(raw string) (Zeta1Parts, bool) {
 // from an LLM response and returns a clean Zeta1 editable region string.
 func CleanZeta1Output(raw string, wrapMarkers bool) string {
 	return domain.CleanCompletionOutput(raw, domain.PromptModeZeta1, wrapMarkers)
+}
+
+// SanitizeZeta1Output cleans a Zeta1 model response using parsed prompt
+// boundaries and finishReason to guard against truncation, conversational
+// refusals, echoed outer context lines, and spurious whitespace jitter.
+func SanitizeZeta1Output(raw string, parts Zeta1Parts, finishReason string, wrapMarkers bool) string {
+	return domain.SanitizeZeta1Output(raw, domain.Zeta1Parts{
+		UserEdits:       parts.UserEdits,
+		UserExcerpt:     parts.UserExcerpt,
+		EditableRegion:  parts.EditableRegion,
+		ExcerptPrefix:   parts.ExcerptPrefix,
+		ExcerptSuffix:   parts.ExcerptSuffix,
+		ResponsePrefill: parts.ResponsePrefill,
+	}, finishReason, wrapMarkers)
 }
