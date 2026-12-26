@@ -39,3 +39,13 @@ LLM2ZETA_REAL_MODEL_ACCEPTANCE=1 \
   LLM2ZETA_ACCEPTANCE_URL="http://127.0.0.1:8787" \
   python3 ops/acceptance-real-model.py
 ```
+
+## Opt-In Zeta1 Golden Evaluation Suite
+
+Score completion quality (format compliance, untouched-line fidelity, boundary hygiene, edit accuracy, and P50/P95 latency) across the 16 multi-language cases in `ops/eval_cases.json`:
+
+```sh
+python3 ops/eval_zeta1.py --url http://127.0.0.1:8787 --json-out /tmp/eval-baseline.json
+# Compare a new prompt, build, or model against a saved baseline:
+python3 ops/eval_zeta1.py --url http://127.0.0.1:18787 --compare /tmp/eval-baseline.json
+```
